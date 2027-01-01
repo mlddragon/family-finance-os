@@ -32,6 +32,14 @@ CATEGORIES = (
 
 # Whole words only, longest phrase first, so "hot dog buns" is never caught by "dog".
 PHRASES: dict[str, str] = {
+    "jewelry making": "crafts",
+    "bracelet making": "crafts",
+    "beads": "crafts",
+    "charms": "crafts",
+    "gift wrap": "household",
+    "gift bag": "household",
+    "gift bags": "household",
+    "space heater": "home",
     "hot dog": "groceries",
     "hot dogs": "groceries",
     "dish soap": "household",
@@ -122,6 +130,14 @@ PHRASES: dict[str, str] = {
     "wine": "groceries",
 }
 
+# Sold in the food department, but nobody eats them.
+NOT_FOOD: dict[str, str] = {
+    "birthday candle": "household",
+    "birthday candles": "household",
+    "coffee filter": "household",
+    "coffee filters": "household",
+}
+
 DEPARTMENTS: dict[str, str] = {
     "PRODUCE": "groceries",
     "DAIRY": "groceries",
@@ -180,15 +196,25 @@ class Memory:
         temporary.replace(self.path)
 
 
+def _phrase(phrases: dict[str, str], name: str) -> Optional[str]:
+    for phrase in sorted(phrases, key=len, reverse=True):
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", name, re.I):
+            return phrases[phrase]
+    return None
+
+
 def sort_item(source: str, item: Item, memory: Memory) -> Sorted:
     if known := memory.get(item_key(source, item)):
         return Sorted(known, "remembered")
+    if category := _phrase(NOT_FOOD, item.name):
+        return Sorted(category, "phrase")
     if item.food:
         return Sorted("groceries", "food")
-    for phrase in sorted(PHRASES, key=len, reverse=True):
-        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", item.name, re.I):
-            return Sorted(PHRASES[phrase], "phrase")
     department = (item.department or "").upper()
+    if department == "PETS":  # a dog's toy is not a child's toy
+        return Sorted("pets", "department")
+    if category := _phrase(PHRASES, item.name):
+        return Sorted(category, "phrase")
     if department == "GROCERY" and item.taxable is False:  # soap and foil there are taxed, food is not
         return Sorted("groceries", "department")
     if category := DEPARTMENTS.get(department):

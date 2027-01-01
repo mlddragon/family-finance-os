@@ -52,6 +52,10 @@ The Amazon part was written from older notes about Amazon's pages and has not ha
 
 The order is reported as unreadable or not adding up, never guessed. Fix the reader for that store (`meijer_receipt.py`, `meijer_online.py`, `shipt.py`, `walmart.py` or `amazon.py`) and add a made-up example of the new shape to `tests/collectors`. Never copy a real order into a test.
 
+## When Walmart blocks the collector
+
+Walmart can show a check that keeps coming back, even when the person answers it. Then the collector's window does not work for Walmart. Don't disguise it. The order pages have to be read in the person's everyday browser, and saved in the same layout as `collect_walmart` writes; `check` then works on them unchanged.
+
 ## What Walmart leaves out
 
 Store visits appear in a Walmart account only when Walmart linked them to it, so a store charge with no order is common. When an order page names two ways of paying without amounts, the order is reported instead of guessed. Walmart Cash is counted as a payment but never looked for on a statement.

@@ -15,16 +15,20 @@ DEPARTMENT_NAMES = {
     "3944": "ELECTRONICS",
     "4044": "HOME",
     "4171": "TOYS",
+    "2637": "HOUSEHOLD",  # party supplies and gift wrap
     "5427": "BABY",
     "5428": "HOME",
     "5438": "APPAREL",
     "5440": "PETS",
     "976760": "HEALTH",
     "1005862": "PERSONAL CARE",
+    "1072864": "HOME",
+    "1085632": "CRAFTS",
     "1085666": "PERSONAL CARE",
     "1115193": "HOUSEHOLD",
     "1229749": "HOUSEHOLD",
     "1334134": "CRAFTS",
+    "6163033": "PERSONAL CARE",
 }
 NOT_CHARGED = ("UNAVAILABLE", "CANCELED")
 STORE_CREDIT = ("WMTRC", "WMRTC", "GIFTCARD")

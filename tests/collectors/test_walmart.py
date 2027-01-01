@@ -9,6 +9,7 @@ import pytest
 from family_finance_os.collectors import browser
 from family_finance_os.collectors.checks import item_costs, order_problems
 from family_finance_os.collectors.matching import Charge, match_payments
+from family_finance_os.collectors.orders import Item
 from family_finance_os.collectors.sorting import Memory, sort_item
 from family_finance_os.collectors.store import Folder
 from family_finance_os.collectors.walmart import keep, parse_order
@@ -141,6 +142,20 @@ def test_departments_sort_what_phrases_do_not(tmp_path):
     order = parse_order(keep(walmart_order(), None))
     memory = Memory(tmp_path / "answers.json")
     assert [sort_item("walmart", i, memory).category for i in order.items] == ["groceries", "groceries", "household"]
+
+
+def test_what_an_item_is_wins_over_where_it_is_sold(tmp_path):
+    memory = Memory(tmp_path / "answers.json")
+
+    def sort(name, department=None, food=None):
+        return sort_item("walmart", Item(name=name, amount=D("1.00"), department=department, food=food), memory)
+
+    assert sort("Glass Beads for Table Decor Crafts", "HOME").category == "crafts"
+    assert sort("Silver Bracelet Charms 20 Pack", "APPAREL").category == "crafts"
+    assert sort("Rubber Fetch Toy for Dogs", "PETS").category == "pets"
+    assert sort("Birthday Candles 24 Count", food=True).category == "household"
+    assert sort("Coffee Filters 100 Count", food=True).category == "household"
+    assert sort("Ground Coffee 12 oz", food=True).category == "groceries"
 
 
 def test_an_order_charged_in_five_parts_on_one_day_is_matched():
