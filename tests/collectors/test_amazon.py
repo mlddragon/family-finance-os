@@ -10,7 +10,7 @@ from family_finance_os.collectors import browser
 from family_finance_os.collectors.amazon import parse_order
 from family_finance_os.collectors.checks import item_costs, order_problems
 from family_finance_os.collectors.matching import Charge, match_payments
-from family_finance_os.collectors.report import build_report
+from family_finance_os.collectors.report import as_text, build_report
 from family_finance_os.collectors.sorting import Memory, item_key, sort_item
 from family_finance_os.collectors.store import Folder
 
@@ -216,3 +216,14 @@ def test_a_suggestion_beats_the_word_rules_but_not_a_person(tmp_path):
     assert sort_item("amazon", item, memory).how == "suggested"
     memory.remember(item_key("amazon", item), "home")
     assert sort_item("amazon", item, memory).category == "home"
+
+
+def test_business_purchases_are_kept_out_of_family_spending(tmp_path):
+    folder = Folder(tmp_path / "data")
+    folder.write(folder.page_path("amazon", FIRST, ".json"), json.dumps(noted()).encode())
+    folder.save_list("amazon", [{"id": FIRST, "day": "2026-03-04", "total": "15.00", "items": None, "status": "delivered"}])
+    cable = parse_order(noted()).items[1]
+    (folder.root / "suggestions.json").write_text(json.dumps({item_key("amazon", cable): "business"}))
+    days = (date(2026, 3, 1), date(2026, 3, 31))
+    text = as_text(build_report(folder, *days, {}, tmp_path), *days)
+    assert "- Family spending: 17.00" in text and "- Business, kept apart: 4.25" in text

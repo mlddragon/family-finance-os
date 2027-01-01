@@ -140,6 +140,9 @@ def as_text(report: Report, since: date, until: date) -> str:
     by_category: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for _, _, cost, answer in report.answers:
         by_category[answer.category] += cost
+    business = by_category["business"]
+    lines += [f"- Family spending: {sum(by_category.values(), ZERO) - business}", f"- Business, kept apart: {business}", ""]
+    del by_category["business"]
     lines += [f"- {name}: {value}" for name, value in sorted(by_category.items(), key=lambda row: -row[1])]
     lines += ["", "## Items", "", "| # | Day | Item | Cost | Category | How |", "|---|---|---|---|---|---|"]
     for number, (order, index, cost, answer) in enumerate(report.answers, 1):

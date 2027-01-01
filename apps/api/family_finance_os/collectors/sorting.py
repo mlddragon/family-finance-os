@@ -30,6 +30,7 @@ CATEGORIES = (
     "office",
     "party_gifts",
     "garden",
+    "business",  # kept out of family spending; only a person or a suggestion puts an item here
     "other",
     "uncategorized",
 )
