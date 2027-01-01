@@ -80,7 +80,8 @@ def _wait_until(
         if ready():
             return
         page.wait_for_timeout(500)
-    raise CollectError(f"Gave up waiting for {what}.")
+    where = f"{page.url.split('?')[0]}, titled {page.title()!r}"
+    raise CollectError(f"Gave up waiting for {what}. The window shows {where}.")
 
 
 def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str], None]) -> None:
@@ -429,7 +430,7 @@ def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Cal
                 raise
             missed.append(row["day"])
             in_a_row += 1
-            say(f"The order from {row['day']} did not show a total. Page: {page.url.split('?')[0]}, titled {page.title()!r}.")
+            say(str(error))
             if in_a_row == 3:  # one odd page is skipped, but don't keep asking a store that stopped answering
                 raise CollectError("Three orders in a row did not open, so it stopped. Saved orders are kept.") from error
             continue
