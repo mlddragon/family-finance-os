@@ -1,0 +1,212 @@
+"""Open the stores in a real browser window and save the orders they show.
+
+A person signs in by hand the first time; the browser profile remembers it. If a
+store blocks the browser or asks for a check, this stops and says so. It never
+types a password, answers a challenge or disguises itself.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from contextlib import contextmanager
+from datetime import date, datetime
+from typing import Any, Callable, Iterator
+from urllib.parse import unquote
+
+from family_finance_os.collectors.store import Folder
+
+MEIJER_ORDERS = "https://www.meijer.com/shopping/orders"
+SHIPT_ORDERS = "https://www.shipt.com/shop/account/orders"
+PAUSE_SECONDS = 2
+SIGN_IN_MINUTES = 15
+
+
+class CollectError(RuntimeError):
+    """Collection stopped; the message says why and what to do."""
+
+
+@contextmanager
+def open_browser(folder: Folder, store: str) -> Iterator[Any]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise CollectError("Install the extra first: pip install 'family-finance-os[collectors]'") from error
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            str(folder.profile(store)), channel="chrome", headless=False
+        )
+        try:
+            yield context.pages[0] if context.pages else context.new_page()
+        finally:
+            context.close()
+
+
+def _wait_until(page: Any, ready: Callable[[], bool], what: str, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if page.is_closed():
+            raise CollectError("The browser window was closed.")
+        if re.search(r"access denied|verify you are (a )?human", page.title(), re.I):
+            raise CollectError(f"{page.url.split('?')[0]} blocked this browser. Nothing was worked around.")
+        if ready():
+            return
+        page.wait_for_timeout(500)
+    raise CollectError(f"Gave up waiting for {what}.")
+
+
+def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str], None]) -> None:
+    """Open the page, and if the store wants a sign-in, wait for the person to do it."""
+    page.goto(url, wait_until="domcontentloaded")
+    try:
+        _wait_until(page, ready, "the order list", 20)
+        say("Already signed in.")
+        return
+    except CollectError as error:
+        if "Gave up" not in str(error):
+            raise
+    say("Please sign in in the browser window. Collection starts by itself after that.")
+    asked = time.monotonic()
+    last_try = asked
+
+    def signed_in() -> bool:
+        nonlocal last_try
+        # Stores often land on the home page after a sign-in, so look again there.
+        away = not re.search(r"sign|log|auth|ident|account", page.url, re.I)
+        if away and not ready() and time.monotonic() - last_try > 15:
+            last_try = time.monotonic()
+            page.goto(url, wait_until="domcontentloaded")
+        return ready()
+
+    _wait_until(page, signed_in, "the sign-in", SIGN_IN_MINUTES * 60)
+    say("Signed in.")
+
+
+def _in_range(day: date, since: date, until: date) -> bool:
+    return since <= day <= until
+
+
+def collect_meijer(page: Any, folder: Folder, since: date, until: date, say: Callable[[str], None]) -> None:
+    seen: dict[str, Any] = {}
+
+    def watch(response: Any) -> None:
+        url = response.url.split("?")[0]
+        if response.status == 200 and response.request.method == "GET":
+            if url.endswith("/receipts/v1/receipts"):
+                seen["receipts"] = response
+            elif url.endswith("/shoppingcart/v1/orders"):
+                seen["orders"] = response
+
+    page.on("response", watch)
+    tab = page.get_by_role("tab", name="In-Store")
+    _sign_in(page, MEIJER_ORDERS, lambda: tab.count() > 0 and "orders" in seen, say)
+    online = seen["orders"].json()
+    if online["pagination"]["totalPages"] > 1:
+        say("Meijer has more than one page of online orders; only the newest page was read.")
+    folder.save_list(
+        "meijer_online",
+        [
+            {
+                "id": o["code"],
+                "day": _local_day(o["placed"]),
+                "total": str(o["total"]["value"]),
+                "items": o["totalItems"],
+                "status": "delivered" if o["status"] in ("DELIVERED", "COMPLETED") else o["status"].lower(),
+            }
+            for o in online["orders"]
+        ],
+    )
+
+    page.wait_for_timeout(PAUSE_SECONDS * 1000)
+    tab.click()
+    rows = page.get_by_test_id("receipt-row")
+    _wait_until(page, lambda: "receipts" in seen and rows.count() > 0, "the store receipts", 60)
+    receipts = seen["receipts"].json()
+    if rows.count() != len(receipts):
+        raise CollectError(f"The page shows {rows.count()} receipts but the list has {len(receipts)}.")
+    if len(receipts) >= 100:
+        say("Meijer listed its limit of 100 receipts, so older ones may be missing.")
+    # Meijer labels these times UTC, but they are the store's own clock.
+    listed = [
+        {"id": r["receiptId"], "day": r["transactionDate"][:10], "total": str(r["totalSpent"]), "items": r["numberOfItems"]}
+        for r in receipts
+    ]
+    folder.save_list("meijer_store", listed)
+    for index, row in enumerate(listed):
+        if not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        target = folder.page_path("meijer_store", row["id"], ".pdf")
+        if target.exists():  # a store receipt never changes
+            continue
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        with page.expect_response(
+            lambda r: "/receipts/v1/receipts/" in r.url and r.request.method == "GET", timeout=60_000
+        ) as waiting:
+            rows.nth(index).get_by_role("button").first.click()
+        # The button answers with the receipt's own address; its popup is not needed.
+        if row["id"] not in unquote(waiting.value.url):
+            raise CollectError("The button opened a different receipt than its row.")
+        pdf = page.context.request.get(waiting.value.json()["receiptUrl"])
+        if not pdf.ok or not pdf.body().startswith(b"%PDF"):
+            raise CollectError(f"The receipt from {row['day']} did not download (status {pdf.status}).")
+        folder.write(target, pdf.body())
+        for popup in page.context.pages:
+            if popup != page:
+                popup.close()
+        say(f"Saved the store receipt from {row['day']}.")
+
+    for row in folder.read_list("meijer_online"):
+        if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        page.goto(f"{MEIJER_ORDERS}/order-details/{row['id']}", wait_until="domcontentloaded")
+        body = page.locator("main")
+        _wait_until(page, lambda: body.count() > 0 and "Order Total" in body.inner_text(), "an online order", 60)
+        page.wait_for_timeout(1000)
+        folder.write(folder.page_path("meijer_online", row["id"], ".txt"), body.inner_text().encode())
+        say(f"Saved the online order from {row['day']}.")
+
+
+def _local_day(text: str) -> str:
+    """The day, on this computer's clock, for a time given in UTC."""
+    return datetime.fromisoformat(text[:19] + "+00:00").astimezone().date().isoformat()
+
+
+def collect_shipt(page: Any, folder: Folder, since: date, until: date, say: Callable[[str], None]) -> None:
+    links = page.locator("a[href*='/account/orders/']")
+    _sign_in(page, SHIPT_ORDERS, lambda: links.count() > 0, say)
+    shown = -1
+    while links.count() != shown:  # older orders load as the page is scrolled
+        shown = links.count()
+        page.mouse.wheel(0, 20_000)
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+    numbers = {
+        found[1]
+        for link in links.all()
+        if (found := re.search(r"/account/orders/(\d+)", link.get_attribute("href") or ""))
+    }
+    rows = []
+    for number in sorted(numbers, reverse=True):
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        with page.expect_response(
+            lambda r, n=number: f"/v1/order/{n}" in r.url and r.request.method == "GET" and r.status == 200,
+            timeout=60_000,
+        ) as waiting:
+            page.goto(f"{SHIPT_ORDERS}/{number}", wait_until="domcontentloaded")
+        raw = waiting.value.json()
+        day = _local_day(raw.get("delivered_at") or raw["created_at"])
+        rows.append({"id": number, "day": day, "total": None, "items": None, "status": raw["status"]})
+        if raw["status"] == "delivered":
+            folder.write(folder.page_path("shipt", number, ".json"), json.dumps(_without_address(raw)).encode())
+            say(f"Saved the Shipt order from {day}.")
+    folder.save_list("shipt", rows)
+
+
+def _without_address(raw: dict[str, Any]) -> dict[str, Any]:
+    """Keep what the budget needs, not the address or who delivered."""
+    keep = ("id", "created_at", "delivered_at", "status", "display_values", "order_lines", "payment_methods")
+    return {key: raw[key] for key in keep if key in raw}
+
+
+STORES = {"meijer": collect_meijer, "shipt": collect_shipt}

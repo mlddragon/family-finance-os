@@ -17,6 +17,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+collectors = [
+  "playwright>=1.50,<2.0",
+  "pypdf>=6.0,<8.0",
+]
 dev = [
   "httpx>=0.27,<1.0",
   "pytest>=9.0.3,<10.0",
@@ -33,6 +37,6 @@ where = ["apps/api"]
 family_finance_os = ["static/*", "static/assets/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/api", "tests/scripts"]
+testpaths = ["tests/api", "tests/scripts", "tests/collectors"]
 pythonpath = ["apps/api", "."]
 addopts = "-q"

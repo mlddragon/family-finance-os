@@ -1,0 +1,141 @@
+"""Put each item in a category: remembered answers, then rules, then unsure.
+
+The store is never used to decide, only the item. An unsure item still counts;
+it is marked, and nobody has to fix it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from family_finance_os.collectors.orders import Item
+
+CATEGORIES = (
+    "groceries",
+    "household",
+    "personal_care",
+    "health",
+    "pets",
+    "baby",
+    "clothing",
+    "home",
+    "electronics",
+    "toys_games",
+    "crafts",
+    "uncategorized",
+)
+
+# Whole words only, longest phrase first, so "hot dog buns" is never caught by "dog".
+PHRASES: dict[str, str] = {
+    "hot dog": "groceries",
+    "hot dogs": "groceries",
+    "dish soap": "household",
+    "laundry": "household",
+    "detergent": "household",
+    "fabric softener": "household",
+    "fabric softene": "household",
+    "dryer sheets": "household",
+    "paper towel": "household",
+    "paper towels": "household",
+    "toilet paper": "household",
+    "bath tissue": "household",
+    "trash bags": "household",
+    "bleach": "household",
+    "batteries": "household",
+    "light bulb": "household",
+    "sandwich bags": "household",
+    "foil": "household",
+    "shampoo": "personal_care",
+    "conditioner": "personal_care",
+    "deodorant": "personal_care",
+    "toothpaste": "personal_care",
+    "toothbrush": "personal_care",
+    "body wash": "personal_care",
+    "shave": "personal_care",
+    "razor": "personal_care",
+    "moisturizer": "personal_care",
+    "lotion": "personal_care",
+    "tampons": "personal_care",
+    "allergy": "health",
+    "ibuprofen": "health",
+    "acetaminophen": "health",
+    "vitamin": "health",
+    "bandage": "health",
+    "bandages": "health",
+    "cough": "health",
+    "dog food": "pets",
+    "cat food": "pets",
+    "cat litter": "pets",
+    "dog treats": "pets",
+    "diapers": "baby",
+    "baby wipes": "baby",
+    "socks": "clothing",
+    "t-shirt": "clothing",
+    "yarn": "crafts",
+    "candle": "home",
+}
+
+DEPARTMENTS: dict[str, str] = {
+    "PRODUCE": "groceries",
+    "DAIRY": "groceries",
+    "MEAT": "groceries",
+    "SEAFOOD": "groceries",
+    "BAKERY": "groceries",
+    "DELI": "groceries",
+    "FROZEN": "groceries",
+    "PETS": "pets",
+    "APPAREL": "clothing",
+}
+
+
+@dataclass(frozen=True)
+class Sorted:
+    category: str
+    how: str  # remembered, phrase, food, department, unsure
+
+    @property
+    def unsure(self) -> bool:
+        return self.how == "unsure"
+
+
+def item_key(source: str, item: Item) -> str:
+    if item.product_id:
+        return f"{source}:id:{item.product_id}"
+    return f"{source}:name:{' '.join(item.name.casefold().split())}"
+
+
+class Memory:
+    """Answers a person gave, kept in one private file. They always win."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.answers: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+
+    def get(self, key: str) -> Optional[str]:
+        return self.answers.get(key)
+
+    def remember(self, key: str, category: str) -> None:
+        if category not in CATEGORIES:
+            raise ValueError(f"unknown category: {category}")
+        self.answers[key] = category
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".new")
+        temporary.write_text(json.dumps(self.answers, indent=1, sort_keys=True))
+        temporary.replace(self.path)
+
+
+def sort_item(source: str, item: Item, memory: Memory) -> Sorted:
+    if known := memory.get(item_key(source, item)):
+        return Sorted(known, "remembered")
+    if item.food:
+        return Sorted("groceries", "food")
+    for phrase in sorted(PHRASES, key=len, reverse=True):
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", item.name, re.I):
+            return Sorted(PHRASES[phrase], "phrase")
+    if category := DEPARTMENTS.get((item.department or "").upper()):
+        return Sorted(category, "department")
+    return Sorted("uncategorized", "unsure")

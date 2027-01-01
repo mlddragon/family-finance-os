@@ -1,0 +1,51 @@
+# Store collectors (Meijer and Shipt)
+
+Collects item-level purchases from the store accounts, checks that each order adds up to the cent, matches how it was paid to the card statements, and sorts the items into categories. It is a command, separate from the web app, and it does not write to the app's database yet.
+
+## Set up
+
+```bash
+pip install -e ".[collectors]"
+export DATA_ROOT="$HOME/some-private-folder"   # must be outside any repository
+```
+
+Google Chrome must be installed. Everything collected, including the browser profiles that hold the sign-ins, stays in `DATA_ROOT/collectors`. Treat that folder as private.
+
+## Collect
+
+```bash
+python -m family_finance_os.collectors collect --since 2026-03-01 --until 2026-03-31
+```
+
+A Chrome window opens for each store. The first time, sign in there by hand; collection starts by itself. Later runs reuse the sign-in. Add `--store meijer` or `--store shipt` for one store.
+
+The collector never types a password, answers a check or hides what it is. If a store blocks it, it stops and says so.
+
+## Check
+
+```bash
+python -m family_finance_os.collectors check --since 2026-03-01 --until 2026-03-31 --accounts accounts.json
+```
+
+`accounts.json` is private. It names which card belongs to which account, and the statements to compare with:
+
+```json
+{
+  "cards": {"1111": "credit", "2222": "second"},
+  "statements": [
+    {"file": "credit-march.pdf", "kind": "card", "account": "credit", "merchant": "meijer|shipt"},
+    {"file": "debit-march.pdf", "kind": "debit", "account": "debit", "merchant": "meijer|shipt"},
+    {"file": "activity.csv", "kind": "activity_csv", "account": "second", "merchant": "meijer|shipt"}
+  ]
+}
+```
+
+An optional `"food_field"` names the field in a Shipt product that marks it as food.
+
+The report lists every order the store shows but the collector missed, every order that does not add up, payments with no charge, and charges with no order. It ends with the items and the category each was given. An item it is unsure about still counts.
+
+## When a store changes its pages
+
+The order is reported as unreadable or not adding up, never guessed. Fix the reader for that store (`meijer_receipt.py`, `meijer_online.py` or `shipt.py`) and add a made-up example of the new shape to `tests/collectors`. Never copy a real order into a test.
+
+The two browser tests need a Chromium: `TEST_BROWSER=/path/to/chromium pytest tests/collectors`. They are skipped without one.
