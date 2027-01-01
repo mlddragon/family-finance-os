@@ -78,6 +78,48 @@ PHRASES: dict[str, str] = {
     "t-shirt": "clothing",
     "yarn": "crafts",
     "candle": "home",
+    "toy": "toys_games",
+    "toys": "toys_games",
+    "toy set": "toys_games",
+    "squishy": "toys_games",
+    "fidget": "toys_games",
+    "putty": "toys_games",
+    "stuffed animal": "toys_games",
+    "puzzle": "toys_games",
+    "board game": "toys_games",
+    "action figure": "toys_games",
+    "dog toy": "pets",
+    "dog toys": "pets",
+    "cat toy": "pets",
+    "cat toys": "pets",
+    "dry cat": "pets",
+    "wet cat": "pets",
+    "dry dog": "pets",
+    "wet dog": "pets",
+    "dog treat": "pets",
+    "cat treats": "pets",
+    "stickers": "crafts",
+    "loom": "crafts",
+    "markers": "crafts",
+    "crayons": "crafts",
+    "crochet": "crafts",
+    "floral": "home",
+    "decor": "home",
+    "table scatter": "home",
+    "solar stake": "home",
+    "tumbler": "home",
+    "vase": "home",
+    "picture frame": "home",
+    "tp": "household",
+    "napkins": "household",
+    "erasers": "household",
+    "pencils": "household",
+    "insect repellent": "household",
+    "sinus": "health",
+    "cold & flu": "health",
+    "antacid": "health",
+    "beer": "groceries",
+    "wine": "groceries",
 }
 
 DEPARTMENTS: dict[str, str] = {
@@ -138,6 +180,9 @@ def sort_item(source: str, item: Item, memory: Memory) -> Sorted:
     for phrase in sorted(PHRASES, key=len, reverse=True):
         if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", item.name, re.I):
             return Sorted(PHRASES[phrase], "phrase")
-    if category := DEPARTMENTS.get((item.department or "").upper()):
+    department = (item.department or "").upper()
+    if department == "GROCERY" and item.taxable is False:  # soap and foil there are taxed, food is not
+        return Sorted("groceries", "department")
+    if category := DEPARTMENTS.get(department):
         return Sorted(category, "department")
     return Sorted("uncategorized", "unsure")

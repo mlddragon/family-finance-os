@@ -19,12 +19,18 @@ from family_finance_os.collectors.matching import (
     read_activity_csv,
     read_card_statement,
     read_debit_statement,
+    read_venmo_csv,
 )
 from family_finance_os.collectors.orders import ZERO, Order
 from family_finance_os.collectors.sorting import Memory, Sorted, sort_item
 from family_finance_os.collectors.store import Folder
 
-READERS = {"card": read_card_statement, "debit": read_debit_statement, "activity_csv": read_activity_csv}
+READERS = {
+    "card": read_card_statement,
+    "debit": read_debit_statement,
+    "activity_csv": read_activity_csv,
+    "venmo_csv": read_venmo_csv,
+}
 
 
 def pdf_text(path: Path) -> str:

@@ -40,7 +40,7 @@ python -m family_finance_os.collectors check --since 2026-03-01 --until 2026-03-
 }
 ```
 
-An optional `"food_field"` names the field in a Shipt product that marks it as food.
+`kind` is `card` (credit card PDF), `debit` (debit card PDF), `activity_csv` or `venmo_csv`. An optional `"food_field"` names the field in a Shipt product that marks it as food.
 
 The report lists every order the store shows but the collector missed, every order that does not add up, payments with no charge, and charges with no order. It ends with the items and the category each was given. An item it is unsure about still counts.
 

@@ -154,3 +154,18 @@ def read_debit_statement(text: str, account: str, merchant: str) -> list[Charge]
         posted = datetime.strptime(row[1], "%m/%d/%Y").date()
         found.append(Charge(account, posted, amount if row[3] == "-" else -amount, row[2]))
     return found
+
+
+def read_venmo_csv(text: str, account: str, merchant: str) -> list[Charge]:
+    """Card purchases from a Venmo statement, whose header is a few rows down."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if "Datetime" in line)
+    found = []
+    for row in csv.DictReader(io.StringIO("\n".join(lines[start:]))):
+        amount = re.match(r"^([-+]) \$([\d,]+\.\d\d)$", row["Amount (total)"] or "")
+        if amount is None or not re.search(merchant, row["To"] or "", re.I):
+            continue
+        posted = datetime.fromisoformat(row["Datetime"]).date()
+        value = Decimal(amount[2].replace(",", ""))
+        found.append(Charge(account, posted, value if amount[1] == "-" else -value, row["To"]))
+    return found

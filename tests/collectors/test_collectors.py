@@ -222,6 +222,9 @@ def test_activity_returns_are_negative():
         (Item("Chicken dog treats", D(2)), "pets", "phrase"),
         (Item("SYN TACO SAUCE", D(2), food=True), "groceries", "food"),
         (Item("FABRIC SOFTENE", D(2), department="GROCERY", food=False), "household", "phrase"),
+        (Item("SYN PLUSH DOG TOY", D(2)), "pets", "phrase"),
+        (Item("SYN CRACKERS", D(2), department="GROCERY", taxable=False), "groceries", "department"),
+        (Item("SYN SPONGE", D(2), department="GROCERY", taxable=True), "uncategorized", "unsure"),
         (Item("SYN DOGMA BOOK", D(2)), "uncategorized", "unsure"),
     ],
 )

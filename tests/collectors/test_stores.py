@@ -10,7 +10,7 @@ import pytest
 from family_finance_os.collectors import browser
 from family_finance_os.collectors.__main__ import main
 from family_finance_os.collectors.checks import order_problems
-from family_finance_os.collectors.matching import read_debit_statement
+from family_finance_os.collectors.matching import read_debit_statement, read_venmo_csv
 from family_finance_os.collectors.meijer_online import OrderPageError, parse_order_page
 from family_finance_os.collectors.report import as_text, build_report
 from family_finance_os.collectors.shipt import parse_order
@@ -146,6 +146,14 @@ def test_debit_statement():
         (4, D("1004.94")),
         (5, D("-2.00")),
     ]
+
+
+def test_venmo_statement():
+    text = (
+        "Account Statement\n,ID,Datetime,Type,To,Amount (total)\n,,,,,\n"
+        ',1,2026-03-04T10:00:00,Card,SYNTHETIC #1,"- $1,005.00"\n,2,2026-03-05T10:00:00,Payment,Someone,- $1.00\n'
+    )
+    assert [(c.posted_on.day, c.amount) for c in read_venmo_csv(text, "venmo", "synthetic")] == [(4, D("1005.00"))]
 
 
 def test_private_folder_cannot_be_inside_a_repository(tmp_path):
