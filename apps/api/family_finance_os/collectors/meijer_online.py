@@ -92,11 +92,12 @@ def parse_order_page(text: str) -> Order:
     deposits = sum((amounts.pop(name) for name in list(amounts) if "Deposit" in name), ZERO)
     fees = sum((amounts.pop(name) for name in list(amounts) if name.endswith("Fee")), ZERO)
     unread.extend(f"{name} {value}" for name, value in amounts.items())
-    if tax + deposits + fees != extra:
+    charges = tax + deposits + fees + tip
+    charged = goods - saved + charges
+    # The page counts a separate tip in both figures; allow for either way.
+    if extra not in (charges, charges - tip):
         unread.append(f"taxes and fees {extra}")
-
-    charged = goods - saved + extra
-    if total not in (charged, charged + tip):
+    if total not in (charged, charged - tip):
         unread.append(f"order total {total}")
     # Most savings are already in the item prices. What is left came off the whole
     # order, and can never be negative or more than the savings the page states.
@@ -105,7 +106,7 @@ def parse_order_page(text: str) -> Order:
         source="meijer_online",
         order_id=number,
         purchased_on=ordered,
-        total=charged + tip,
+        total=charged,
         items=items,
         tenders=tenders,
         tax=tax,

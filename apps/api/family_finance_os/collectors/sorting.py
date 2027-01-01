@@ -26,6 +26,7 @@ CATEGORIES = (
     "electronics",
     "toys_games",
     "crafts",
+    "fuel",
     "uncategorized",
 )
 
@@ -89,6 +90,7 @@ DEPARTMENTS: dict[str, str] = {
     "FROZEN": "groceries",
     "PETS": "pets",
     "APPAREL": "clothing",
+    "FUEL": "fuel",
 }
 
 

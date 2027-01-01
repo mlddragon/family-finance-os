@@ -53,6 +53,56 @@ Tx:7  Op:1     Tm:2 St:999  10:00:00
 """
 
 
+MANY_LINE_ITEMS = """
+1540 Synthetic Street SE
+01/02/26 Fastlane100
+COUPONS 1.00
+GROCERY
+11111111111 SAMPLE SOUP .89 F
+22222222222 SAMPLE JUICE
+2 @ 3.00 6.00 F
+=> 50% off 3.00 -1.50 N
+4444 SAMPLE APPLES 2.00 F
+TEST Offer
+=> 10% off 2.00 -.20 F
+2.50 lb @ 1 lb / .80
+99980 DEPOSIT
+2 @ .10 .20 F
+GENERAL MERCHANDISE
+*55555555555 SAMPLE CANDLE
+4 @ 2.50
+was 10.00 now 6.00 CT
+66666666666 SAMPLE SNACK 5.00 NT
+CREDIT
+110 Bottle Refund -1.00 N
+mPerks # -- ********00
+TOTAL
+Sales Tax .66
+TOTAL TAX .66
+TOTAL 18.05
+PAYMENTS
+VISA Payment TENDER 18.05
+XXXXXXXXXXXX1111 (X)
+NUMBER OF ITEMS 11
+Tx:10 Op:500 Tm:100 St:99 10:00:00
+"""
+
+FUEL_RECEIPT = """
+01/03/26
+FUEL
+UNL
+10.000 G @ 4.000 40.00 N
+YOUR TOTAL SAVINGS -1.00
+TOTAL
+TOTAL 39.00
+PAYMENTS
+CR TENDER 39.00
+XXXXXXXXXXXX1111
+NUMBER OF ITEMS 1
+Tx: 12345678 Pump: 1 St: 99 10:00:00
+"""
+
+
 def order(order_id="a", day=4, amount="10.00", last4="1111", **extra):
     return Order(
         "synthetic", order_id, date(2026, 3, day), D(amount),
@@ -75,6 +125,25 @@ def test_receipt_reads_every_part_and_adds_up():
         ("SYN HOT DOG BUNS", D("2.00"), "GROCERY", False, True),
     ]
     assert [(t.amount, t.last4) for t in receipt.tenders] == [(D("19.08"), "1111"), (D("2.00"), "2222")]
+    assert order_problems(receipt) == []
+
+
+def test_items_that_take_several_lines():
+    receipt = parse_receipt(MANY_LINE_ITEMS)
+    assert [(i.name, i.amount, i.quantity, i.taxable) for i in receipt.items] == [
+        ("SAMPLE SOUP", D("0.89"), 1, False),
+        ("SAMPLE JUICE", D("4.50"), 2, False),
+        ("SAMPLE APPLES", D("1.80"), 1, False),
+        ("SAMPLE CANDLE", D("6.00"), 4, True),
+        ("SAMPLE SNACK", D("5.00"), 1, True),
+    ]
+    assert receipt.deposits == D("-0.80")  # 0.20 paid, 1.00 returned
+    assert order_problems(receipt) == []
+
+
+def test_fuel_receipt():
+    receipt = parse_receipt(FUEL_RECEIPT)
+    assert (receipt.items[0].name, receipt.items[0].department) == ("FUEL", "FUEL")
     assert order_problems(receipt) == []
 
 

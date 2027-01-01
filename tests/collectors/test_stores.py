@@ -52,7 +52,7 @@ $18.50
 Savings
 -$2.00
 Taxes & Fees
-$3.00
+$7.00
 Delivery Fee
 $2.00
 Bottle Deposits
@@ -62,7 +62,7 @@ $0.90
 Tip (Charged Separately)
 $4.00
 Order Total
-$19.50
+$23.50
 $19.50
 Visa
 Visa ****1111

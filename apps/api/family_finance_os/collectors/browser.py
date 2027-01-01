@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from typing import Any, Callable, Iterator
 from urllib.parse import unquote
@@ -20,7 +20,7 @@ from family_finance_os.collectors.store import Folder
 MEIJER_ORDERS = "https://www.meijer.com/shopping/orders"
 SHIPT_ORDERS = "https://www.shipt.com/shop/account/orders"
 PAUSE_SECONDS = 2
-SIGN_IN_MINUTES = 15
+SIGN_IN_MINUTES = 30
 
 
 class CollectError(RuntimeError):
@@ -30,7 +30,7 @@ class CollectError(RuntimeError):
 @contextmanager
 def open_browser(folder: Folder, store: str) -> Iterator[Any]:
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Error, sync_playwright
     except ImportError as error:
         raise CollectError("Install the extra first: pip install 'family-finance-os[collectors]'") from error
     with sync_playwright() as playwright:
@@ -39,8 +39,13 @@ def open_browser(folder: Folder, store: str) -> Iterator[Any]:
         )
         try:
             yield context.pages[0] if context.pages else context.new_page()
+        except Error as error:
+            if "has been closed" in str(error):
+                raise CollectError("The browser window was closed.") from error
+            raise CollectError(f"The browser failed: {str(error).splitlines()[0]}") from error
         finally:
-            context.close()
+            with suppress(Error):
+                context.close()
 
 
 def _wait_until(page: Any, ready: Callable[[], bool], what: str, seconds: float) -> None:
@@ -72,9 +77,10 @@ def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str]
 
     def signed_in() -> bool:
         nonlocal last_try
-        # Stores often land on the home page after a sign-in, so look again there.
-        away = not re.search(r"sign|log|auth|ident|account", page.url, re.I)
-        if away and not ready() and time.monotonic() - last_try > 15:
+        # Stores often land on the home page after a sign-in, so look again from there.
+        # Any other page may be one the person is still using, so leave it alone.
+        home = re.fullmatch(r"https://www\.\w+\.com(/shop|/shopping)?/?", page.url.split("?")[0])
+        if home and not ready() and time.monotonic() - last_try > 15:
             last_try = time.monotonic()
             page.goto(url, wait_until="domcontentloaded")
         return ready()
