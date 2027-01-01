@@ -1,0 +1,129 @@
+"""Everything here is SYNTHETIC: made-up orders, products, prices, cards and pages."""
+
+import json
+from datetime import date
+from decimal import Decimal as D
+
+import pytest
+
+from family_finance_os.collectors import browser
+from family_finance_os.collectors.amazon import parse_order
+from family_finance_os.collectors.checks import item_costs, order_problems
+from family_finance_os.collectors.store import Folder
+
+from test_stores import page  # noqa: F401  (the browser fixture)
+
+FIRST, SECOND, STOPPED, OLD = (f"111-111111{n}-1111111" for n in range(1, 5))
+
+
+def noted(**changes):
+    return {
+        "id": FIRST,
+        "placed": "March 4, 2026",
+        "lines": [
+            "Item(s) Subtotal:",
+            "$25.00",
+            "Shipping & Handling: $4.99",
+            "Free Shipping: -$4.99",
+            "Promotion Applied: -$5.00",
+            "Total before tax: $20.00",
+            "Estimated tax to be collected: $1.25",
+            "Gift Card Amount: -$6.25",
+            "Grand Total: $15.00",
+        ],
+        "cards": ["1111", "1111"],
+        "items": [
+            {"id": "B000000001", "name": "Syn Lamp", "price": "$10.00", "quantity": 2},
+            {"id": "B000000002", "name": "Syn Cable", "price": "$5.00", "quantity": 1},
+        ],
+        **changes,
+    }
+
+
+def test_an_order_adds_up_with_a_promotion_and_a_gift_card():
+    order = parse_order(noted())
+    assert (order.purchased_on, order.total, order.tax) == (date(2026, 3, 4), D("21.25"), D("1.25"))
+    assert (order.fees, order.savings) == (D("4.99"), D("9.99"))
+    assert [(i.name, i.amount, i.quantity) for i in order.items] == [("Syn Lamp", D("20.00"), 2), ("Syn Cable", D("5.00"), 1)]
+    assert [(t.amount, t.last4, t.on_statement) for t in order.tenders] == [(D("15.00"), "1111", True), (D("6.25"), None, False)]
+    assert order_problems(order) == []
+    assert sum(item_costs(order)) == order.total
+
+
+def test_a_refund_lowers_the_cost_and_is_a_payment_back():
+    order = parse_order(noted(lines=[*noted()["lines"], "Refund Total", "$5.25"]))
+    assert (order.total, order.refund) == (D("16.00"), D("5.25"))
+    assert order.tenders[-1].amount == D("-5.25")
+    assert order_problems(order) == [] and sum(item_costs(order)) == D("16.00")
+
+
+def test_a_missed_item_or_price_is_reported():
+    assert "subtotal" in " ".join(order_problems(parse_order(noted(items=noted()["items"][:1]))))
+    unpriced = [{**noted()["items"][0], "price": None}]
+    assert "without a price" in " ".join(order_problems(parse_order(noted(items=unpriced))))
+    with pytest.raises(ValueError, match="grand total"):
+        parse_order(noted(lines=["Syn: $1.00"]))
+
+
+def card(number, day, text):
+    return f"""<div class=order-card>Order placed<br>{day}<br>{text}<br>Order # {number}
+    <a href='/your-orders/order-details?orderID={number}'>View order details</a></div>"""
+
+
+def listing(year, body, following=""):
+    return f"<select name=timeFilter><option value=year-{year}>{year}</option></select>{body}<ul>{following}</ul>"
+
+
+DETAIL = """<div>Order placed March 4, 2026</div><div>Syn Person</div><div>1 Synthetic Way</div>
+<div>Visa ending in 1111</div>
+<div><div>Item(s) Subtotal:</div><div>$25.00</div><div>Shipping &amp; Handling:</div><div>$0.00</div>
+<div>Total before tax:</div><div>$25.00</div><div>Estimated tax to be collected:</div><div>$1.25</div>
+<div>Grand Total:</div><div>$26.25</div></div>
+<div><div><div class=od-item-view-qty><span>2</span></div><a href='/dp/B000000001'><img></a></div>
+  <div><div><a href='/dp/B000000001?ref=ppx_hzod_title_1'>Syn Lamp</a></div><div>Sold by: Syn Seller</div><div>$10.00</div>
+  <a href='/dp/B000000001'>Buy it again</a></div></div>
+<div><div><a href='/dp/B000000002'><img></a></div>
+  <div><div><a href='/dp/B000000002?ref=ppx_hzod_title_2'>Syn Cable</a></div><div>$5.00</div></div></div>
+<div class=a-carousel><a href='/dp/B000000009'>Syn Advert</a> $99.00</div>"""
+
+
+def serve(route):
+    url = route.request.url
+    if "order-details" in url:
+        route.fulfill(body=DETAIL, content_type="text/html")
+    elif "startIndex" in url:
+        route.fulfill(body=listing(2026, card(OLD, "January 2, 2026", "Total $9.00")), content_type="text/html")
+    elif "timeFilter=year-2026" in url:
+        cards = card(SECOND, "March 9, 2026", "Total $26.25 Arriving tomorrow") + card(FIRST, "March 4, 2026", "Total $26.25")
+        cards += card(STOPPED, "March 3, 2026", "Cancelled")
+        more = "<li class=a-last><a href='/your-orders/orders?timeFilter=year-2026&startIndex=10'>Next</a></li>"
+        route.fulfill(body=listing(2026, cards, more), content_type="text/html")
+    else:
+        route.fulfill(body=listing(2026, ""), content_type="text/html")
+
+
+def test_collecting_from_made_up_amazon_pages(page, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(browser, "PAUSE_SECONDS", 0)
+    page.context.route("**/*", serve)
+    folder = Folder(tmp_path / "data")
+    browser.collect_amazon(page, folder, date(2026, 3, 1), date(2026, 3, 31), lambda text: None)
+    rows = {row["id"]: (row["day"], row["total"], row["status"]) for row in folder.read_list("amazon")}
+    assert rows == {
+        SECOND: ("2026-03-09", "26.25", "delivered"),
+        FIRST: ("2026-03-04", "26.25", "delivered"),
+        STOPPED: ("2026-03-03", None, "canceled"),
+        OLD: ("2026-01-02", "9.00", "delivered"),
+    }
+    assert len(list(folder.raw("amazon").glob("1*.json"))) == 2
+    saved = (folder.raw("amazon") / f"{FIRST}.json").read_text()
+    order = parse_order(json.loads(saved))
+    assert order_problems(order) == []
+    assert [(i.name, i.amount, i.quantity) for i in order.items] == [("Syn Lamp", D("20.00"), 2), ("Syn Cable", D("5.00"), 1)]
+    assert "Synthetic Way" not in saved and "Syn Person" not in saved
+
+
+def test_a_year_amazon_does_not_show_stops_collection(page, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(browser, "PAUSE_SECONDS", 0)
+    page.context.route("**/*", serve)
+    with pytest.raises(browser.CollectError, match="2025"):
+        browser.collect_amazon(page, Folder(tmp_path / "data"), date(2025, 12, 1), date(2025, 12, 31), print)

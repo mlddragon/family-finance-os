@@ -15,11 +15,12 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable, Iterator
 from urllib.parse import unquote
 
-from family_finance_os.collectors import walmart
+from family_finance_os.collectors import amazon, walmart
 from family_finance_os.collectors.store import Folder
 
 MEIJER_ORDERS = "https://www.meijer.com/shopping/orders"
 SHIPT_ORDERS = "https://www.shipt.com/shop/account/orders"
+AMAZON_ORDERS = "https://www.amazon.com/your-orders/orders"
 WALMART_ORDERS = "https://www.walmart.com/orders"
 PAUSE_SECONDS = 2
 SIGN_IN_MINUTES = 30
@@ -55,7 +56,7 @@ def _wait_until(page: Any, ready: Callable[[], bool], what: str, seconds: float)
     while time.monotonic() < deadline:
         if page.is_closed():
             raise CollectError("The browser window was closed.")
-        if re.search(r"access denied|robot or human|verify you are (a )?human", page.title(), re.I):
+        if re.search(r"access denied|robot check|robot or human|verify you are (a )?human", page.title(), re.I):
             raise CollectError(f"{page.url.split('?')[0]} blocked this browser. Nothing was worked around.")
         if ready():
             return
@@ -281,4 +282,127 @@ def collect_walmart(page: Any, folder: Folder, since: date, until: date, say: Ca
         say(f"Saved the order from {row['day']}.")
 
 
-STORES = {"meijer": collect_meijer, "shipt": collect_shipt, "walmart": collect_walmart}
+AMAZON_CARDS = r"""() => {
+  const number = /\b(?:D\d{2}|\d{3})-\d{7}-\d{7}\b/;
+  const found = {};
+  for (const card of document.querySelectorAll('.order-card, .js-order-card, [data-order-id], div.a-box-group')) {
+    const id = (card.innerText.match(number) || [])[0];
+    if (!id || found[id]) continue;
+    const link = [...card.querySelectorAll('a')].find((a) => /order-details|order-summary|orderID=/i.test(a.href));
+    found[id] = {id, text: card.innerText, href: link ? link.href : null};
+  }
+  return Object.values(found);
+}"""
+
+# Reads the items by what they are, a product link with a price beside it, rather
+# than by where Amazon happens to place them today.
+AMAZON_ORDER = r"""() => {
+  const price = /\$\s*[\d,]+\.\d\d/;
+  const extras = '[class*=carousel], [id*=carousel], [class*=p13n], [id*=sims], [id*=rhf], [id*=nav]';
+  const product = (a) => (a.href.match(/\/(?:dp|gp\/product)\/(\w+)/) || [])[1];
+  const buttons = /^(buy it again|view your item|view item|write a product review|track package|get product support|return.*)$/i;
+  const links = [...document.querySelectorAll('a[href]')].filter(
+    (a) => product(a) && a.innerText.trim() && !price.test(a.innerText) && !buttons.test(a.innerText.trim()) && !a.closest(extras));
+  const titled = links.filter((a) => a.closest('[data-component=itemTitle]') || /ppx_hzod_title/.test(a.href));
+  const titles = titled.length ? titled : links;
+  const items = titles.map((a) => {
+    let box = a;
+    while (box.parentElement && !titles.some((b) => b !== a && box.parentElement.contains(b))) {
+      if (price.test(box.innerText)) break;
+      box = box.parentElement;
+    }
+    const text = box.innerText;
+    const after = text.slice(text.indexOf(a.innerText.trim()) + a.innerText.trim().length);
+    let whole = box;  // the count sits on the picture, which can be a step further out
+    while (whole.parentElement && !titles.some((b) => b !== a && whole.parentElement.contains(b))) {
+      if (whole.querySelector('.od-item-view-qty')) break;
+      whole = whole.parentElement;
+    }
+    const badge = whole.querySelector('.od-item-view-qty');
+    const count = badge ? badge.innerText.match(/\d+/) : text.match(/(?:qty|quantity)\s*:?\s*(\d+)/i);
+    return {
+      id: product(a), name: a.innerText.trim(),
+      price: (after.match(price) || text.match(price) || [null])[0],
+      quantity: count ? Number(count[1] || count[0]) : 1,
+    };
+  });
+  const lines = document.body.innerText.split('\n').map((line) => line.trim()).filter(Boolean);
+  const kept = [];
+  const label = /^(items?\b.*subtotal|subtotal|shipping|free shipping|total before tax|estimated tax|tax|grand total|order total|refund|gift card|rewards?|promotion|.*(savings|coupon|discount|fee|tip|points|deposit))\b.*$/i;
+  lines.forEach((line, i) => {
+    if (!price.test(line) && !(label.test(line) && price.test(lines[i + 1] || ''))) return;
+    kept.push(line);
+  });
+  const all = lines.join('\n');
+  return {
+    placed: (all.match(/(?:order placed|ordered on|digital order:?|placed on)\s*:?\s*([A-Z][a-z]+ \d{1,2}, \d{4})/i) || [])[1] || '',
+    lines: kept,
+    cards: [...all.matchAll(/(?:ending in|[•*]{2,})\s*(\d{4})\b/gi)].map((m) => m[1]),
+    items,
+  };
+}"""
+
+
+def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Callable[[str], None]) -> None:
+    def address(year: int) -> str:
+        return f"{AMAZON_ORDERS}?timeFilter=year-{year}"
+
+    chosen = page.locator("select[name=timeFilter], select#time-filter, select[name=orderFilter]")
+    _sign_in(page, address(until.year), lambda: chosen.count() > 0, say)
+    listed: dict[str, Any] = {}
+    for year in range(until.year, since.year - 1, -1):
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        page.goto(address(year), wait_until="domcontentloaded")
+        _wait_until(page, lambda: chosen.count() > 0, "the order list", 60)
+        if chosen.first.input_value() != f"year-{year}":
+            raise CollectError(f"Amazon did not show the orders of {year}, so nothing was assumed about them.")
+        while True:
+            page.wait_for_timeout(PAUSE_SECONDS * 1000)
+            cards = page.evaluate(AMAZON_CARDS)
+            fresh = [card for card in cards if card["id"] not in listed]
+            for card in fresh:
+                day = amazon.long_date(card["text"])
+                if day is None:
+                    raise CollectError(f"The order list shows order {card['id']} without a date.")
+                listed[card["id"]] = {**card, "day": day}
+            following = page.locator("li.a-last:not(.a-disabled) a")
+            # The list is newest first, so the rest is older still.
+            if not fresh or min(listed[c["id"]]["day"] for c in cards) < since or not following.count():
+                break
+            before = page.url
+            following.first.click()
+            _wait_until(page, lambda old=before: page.url != old and chosen.count() > 0, "the next page of orders", 60)
+
+    rows = []
+    for number, card in listed.items():
+        total = re.search(r"\btotal\s*:?\s*(\$[\d,]+\.\d\d)", card["text"], re.I)
+        stopped = re.search(r"\bcancell?ed\b", card["text"], re.I)
+        rows.append(
+            {
+                "id": number,
+                "day": card["day"].isoformat(),
+                "total": str(amazon.money(total[1])) if total else None,
+                "items": None,
+                "status": "canceled" if stopped and (total is None or not amazon.money(total[1])) else "delivered",
+            }
+        )
+    folder.save_list("amazon", rows)
+    body = page.locator("body")
+    for row in rows:
+        if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        link = listed[row["id"]]["href"] or f"https://www.amazon.com/your-orders/order-details?orderID={row['id']}"
+        page.goto(link, wait_until="domcontentloaded")
+        shown = lambda: bool(re.search(r"(grand|order) total", body.inner_text(), re.I))  # noqa: E731
+        if "/ap/" in page.url:  # Amazon asks again for some orders
+            say("Amazon wants you to sign in again in the browser window.")
+            _wait_until(page, shown, "the sign-in", SIGN_IN_MINUTES * 60)
+        _wait_until(page, shown, f"the order from {row['day']}", 60)
+        kept = {"id": row["id"], **page.evaluate(AMAZON_ORDER)}
+        kept["placed"] = kept["placed"] or date.fromisoformat(row["day"]).strftime("%B %d, %Y")
+        folder.write(folder.page_path("amazon", row["id"], ".json"), json.dumps(kept).encode())
+        say(f"Saved the order from {row['day']}.")
+
+
+STORES = {"amazon": collect_amazon, "meijer": collect_meijer, "shipt": collect_shipt, "walmart": collect_walmart}

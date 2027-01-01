@@ -1,4 +1,4 @@
-# Store collectors (Meijer, Shipt and Walmart)
+# Store collectors (Meijer, Shipt, Walmart and Amazon)
 
 Collects item-level purchases from the store accounts, checks that each order adds up to the cent, matches how it was paid to the card statements, and sorts the items into categories. It is a command, separate from the web app, and it does not write to the app's database yet.
 
@@ -17,7 +17,7 @@ Google Chrome must be installed. Everything collected, including the browser pro
 python -m family_finance_os.collectors collect --since 2026-03-01 --until 2026-03-31
 ```
 
-A Chrome window opens for each store. The first time, sign in there by hand; collection starts by itself. Later runs reuse the sign-in. Add `--store meijer`, `--store shipt` or `--store walmart` for one store.
+A Chrome window opens for each store. The first time, sign in there by hand; collection starts by itself. Later runs reuse the sign-in. Add `--store` with `meijer`, `shipt`, `walmart` or `amazon` for one store.
 
 The collector never types a password, answers a check or hides what it is. If a store blocks it, it stops and says so.
 
@@ -44,9 +44,13 @@ python -m family_finance_os.collectors check --since 2026-03-01 --until 2026-03-
 
 The report lists every order the store shows but the collector missed, every order that does not add up, payments with no charge, and charges with no order. It ends with the items and the category each was given. An item it is unsure about still counts.
 
+## What Amazon leaves out
+
+The Amazon part was written from older notes about Amazon's pages and has not had a real run yet, so expect to adjust it. Amazon does not name departments, so more of its items are unsure. A refund is spread over the whole order, because the page does not say which item it was for. Whole Foods store visits are not in the order list.
+
 ## When a store changes its pages
 
-The order is reported as unreadable or not adding up, never guessed. Fix the reader for that store (`meijer_receipt.py`, `meijer_online.py`, `shipt.py` or `walmart.py`) and add a made-up example of the new shape to `tests/collectors`. Never copy a real order into a test.
+The order is reported as unreadable or not adding up, never guessed. Fix the reader for that store (`meijer_receipt.py`, `meijer_online.py`, `shipt.py`, `walmart.py` or `amazon.py`) and add a made-up example of the new shape to `tests/collectors`. Never copy a real order into a test.
 
 ## What Walmart leaves out
 
