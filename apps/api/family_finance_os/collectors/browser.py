@@ -26,7 +26,7 @@ WALMART_ORDERS = "https://www.walmart.com/orders"
 PAUSE_SECONDS = 2
 SIGN_IN_MINUTES = 30
 CHECK_SECONDS = 180
-ORDER_SECONDS = 60
+ORDER_SECONDS = 45
 
 
 class CollectError(RuntimeError):
@@ -82,6 +82,19 @@ def _wait_until(
         page.wait_for_timeout(500)
     where = f"{page.url.split('?')[0]}, titled {page.title()!r}"
     raise CollectError(f"Gave up waiting for {what}. The window shows {where}.")
+
+
+def _open(page: Any, url: str, ready: Callable[[], bool], what: str) -> None:
+    """Open a page, and once more if it does not finish. A block still stops it at once."""
+    page.goto(url, wait_until="domcontentloaded")
+    try:
+        _wait_until(page, ready, what, ORDER_SECONDS)
+    except CollectError as error:
+        if "Gave up" not in str(error):
+            raise
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        page.goto(url, wait_until="domcontentloaded")
+        _wait_until(page, ready, what, ORDER_SECONDS)
 
 
 def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str], None]) -> None:
@@ -372,8 +385,7 @@ def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Cal
     listed: dict[str, Any] = {}
     for year in range(until.year, since.year - 1, -1):
         page.wait_for_timeout(PAUSE_SECONDS * 1000)
-        page.goto(address(year), wait_until="domcontentloaded")
-        _wait_until(page, lambda: chosen.count() > 0, "the order list", 60)
+        _open(page, address(year), lambda: chosen.count() > 0, "the order list")
         if chosen.first.input_value() != f"year-{year}":
             raise CollectError(f"Amazon did not show the orders of {year}, so nothing was assumed about them.")
         while True:
@@ -389,9 +401,9 @@ def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Cal
             # The list is newest first, so the rest is older still.
             if not fresh or min(listed[c["id"]]["day"] for c in cards) < since or not following.count():
                 break
-            before = page.url
-            following.first.click()
-            _wait_until(page, lambda old=before: page.url != old and chosen.count() > 0, "the next page of orders", 60)
+            # Open the address itself: a click is sometimes swallowed while the page is still loading.
+            address_of_next = following.first.evaluate("a => a.href")
+            _open(page, address_of_next, lambda: chosen.count() > 0, "the next page of orders")
 
     rows = []
     for number, card in listed.items():

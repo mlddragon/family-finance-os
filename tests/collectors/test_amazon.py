@@ -163,3 +163,21 @@ def test_the_list_total_is_what_the_card_paid(tmp_path):
         folder.save_list("amazon", [{**row, "total": total}])
         report = build_report(folder, date(2026, 3, 1), date(2026, 3, 31), {}, tmp_path)
         assert bool([p for found in report.problems.values() for p in found if "list says" in p]) is wrong
+
+
+def test_a_list_page_that_does_not_finish_is_opened_once_more(page, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(browser, "PAUSE_SECONDS", 0)
+    monkeypatch.setattr(browser, "ORDER_SECONDS", 1)
+    tries = []
+
+    def slow_once(route):
+        if "startIndex" in route.request.url:
+            tries.append(1)
+            if len(tries) == 1:
+                return route.fulfill(body="<title>Syn page</title>", content_type="text/html")
+        return serve(route)
+
+    page.context.route("**/*", slow_once)
+    folder = Folder(tmp_path / "data")
+    browser.collect_amazon(page, folder, date(2026, 3, 1), date(2026, 3, 31), print)
+    assert len(tries) == 2 and len(folder.read_list("amazon")) == 4
