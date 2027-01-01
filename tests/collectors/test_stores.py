@@ -282,7 +282,29 @@ def test_collecting_from_made_up_pages(page, tmp_path, monkeypatch):
     assert "Synthetic Way" not in saved
 
 
-def test_a_block_page_stops_collection(page, tmp_path):
+def test_a_block_page_stops_collection(page, tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "CHECK_SECONDS", 1)
     page.context.route("**/*", lambda route: route.fulfill(body="<title>Access Denied</title>", content_type="text/html"))
     with pytest.raises(browser.CollectError, match="blocked"):
         browser.collect_meijer(page, Folder(tmp_path / "data"), date(2026, 3, 1), date(2026, 3, 31), print)
+
+
+def test_a_check_at_sign_in_waits_for_the_person(page):
+    page.context.route(
+        "**/*", lambda route: route.fulfill(body="<title>Robot or human?</title>", content_type="text/html")
+    )
+    said = []
+
+    def say(text):
+        said.append(text)
+        if "only you can answer" in text:  # the person answers the check
+            page.evaluate("setTimeout(() => { document.title = 'Orders' }, 700)")
+
+    browser._sign_in(page, "https://www.example.com/orders", lambda: page.title() == "Orders", say)
+    assert len(said) == 2
+
+
+def test_a_check_after_sign_in_stops_at_once(page):
+    page.set_content("<title>Robot or human?</title>")
+    with pytest.raises(browser.CollectError, match="blocked"):
+        browser._wait_until(page, lambda: True, "an order", 60)

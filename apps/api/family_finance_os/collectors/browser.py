@@ -24,6 +24,7 @@ AMAZON_ORDERS = "https://www.amazon.com/your-orders/orders"
 WALMART_ORDERS = "https://www.walmart.com/orders"
 PAUSE_SECONDS = 2
 SIGN_IN_MINUTES = 30
+CHECK_SECONDS = 180
 
 
 class CollectError(RuntimeError):
@@ -51,13 +52,29 @@ def open_browser(folder: Folder, store: str) -> Iterator[Any]:
                 context.close()
 
 
-def _wait_until(page: Any, ready: Callable[[], bool], what: str, seconds: float) -> None:
+def _wait_until(
+    page: Any,
+    ready: Callable[[], bool],
+    what: str,
+    seconds: float,
+    say: Callable[[str], None] | None = None,
+) -> None:
+    """Wait for the page. Give `say` only at a sign-in, where a person can answer the store's check."""
     deadline = time.monotonic() + seconds
+    checked_at = None
     while time.monotonic() < deadline:
         if page.is_closed():
             raise CollectError("The browser window was closed.")
         if re.search(r"access denied|robot check|robot or human|verify you are (a )?human", page.title(), re.I):
-            raise CollectError(f"{page.url.split('?')[0]} blocked this browser. Nothing was worked around.")
+            if checked_at is None:
+                checked_at = time.monotonic()
+                if say:
+                    say("The store shows a check or a block. If it is a check, only you can answer it, in the window.")
+            if not say or time.monotonic() - checked_at > CHECK_SECONDS:
+                raise CollectError(f"{page.url.split('?')[0]} blocked this browser. Nothing was worked around.")
+            page.wait_for_timeout(500)
+            continue
+        checked_at = None
         if ready():
             return
         page.wait_for_timeout(500)
@@ -68,7 +85,7 @@ def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str]
     """Open the page, and if the store wants a sign-in, wait for the person to do it."""
     page.goto(url, wait_until="domcontentloaded")
     try:
-        _wait_until(page, ready, "the order list", 20)
+        _wait_until(page, ready, "the order list", 20, say)
         say("Already signed in.")
         return
     except CollectError as error:
@@ -88,7 +105,7 @@ def _sign_in(page: Any, url: str, ready: Callable[[], bool], say: Callable[[str]
             page.goto(url, wait_until="domcontentloaded")
         return ready()
 
-    _wait_until(page, signed_in, "the sign-in", SIGN_IN_MINUTES * 60)
+    _wait_until(page, signed_in, "the sign-in", SIGN_IN_MINUTES * 60, say)
     say("Signed in.")
 
 

@@ -19,7 +19,7 @@ python -m family_finance_os.collectors collect --since 2026-03-01 --until 2026-0
 
 A Chrome window opens for each store. The first time, sign in there by hand; collection starts by itself. Later runs reuse the sign-in. Add `--store` with `meijer`, `shipt`, `walmart` or `amazon` for one store.
 
-The collector never types a password, answers a check or hides what it is. If a store blocks it, it stops and says so.
+The collector never types a password, answers a check or hides what it is. If a store shows a check at sign-in, the window stays open for three minutes so the person can answer it. If a store blocks it, or shows a check later, it stops and says so.
 
 ## Check
 
