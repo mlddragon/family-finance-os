@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-from family_finance_os.collectors import meijer_online, meijer_receipt, shipt
+from family_finance_os.collectors import meijer_online, meijer_receipt, shipt, walmart
 from family_finance_os.collectors.checks import item_costs, order_problems
 from family_finance_os.collectors.matching import (
     Charge,
@@ -44,10 +44,12 @@ def _parse(source: str, path: Path, food_field: Optional[str]) -> Order:
         return meijer_receipt.parse_receipt(pdf_text(path))
     if source == "meijer_online":
         return meijer_online.parse_order_page(path.read_text())
+    if source == "walmart":
+        return walmart.parse_order(json.loads(path.read_text()))
     return shipt.parse_order(json.loads(path.read_text()), food_field)
 
 
-SUFFIXES = {"meijer_store": ".pdf", "meijer_online": ".txt", "shipt": ".json"}
+SUFFIXES = {"meijer_store": ".pdf", "meijer_online": ".txt", "shipt": ".json", "walmart": ".json"}
 
 
 @dataclass

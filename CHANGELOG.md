@@ -19,7 +19,7 @@ All notable changes to Family Finance OS will be tracked here.
 
 ## 0.5.1 - Unreleased
 
-- Store collectors (Meijer store receipts, Meijer.com and Shipt orders): a command that collects item-level purchases, checks each to the cent, matches payments to statements and sorts items. See `docs/runbooks/store-collectors.md`.
+- Store collectors (Meijer store receipts, Meijer.com, Shipt and Walmart orders): a command that collects item-level purchases, checks each to the cent, matches payments to statements and sorts items. See `docs/runbooks/store-collectors.md`.
 - v1.1 B1–B3: fund pools, goals, splits, net worth snapshots (API + operator UI).
 - v1.1 B4 analyst export artifacts and prompt library scaffolding.
 - v1.1 B5 monthly close readiness gates and reporting refinements.

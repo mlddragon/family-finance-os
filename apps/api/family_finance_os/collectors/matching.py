@@ -54,7 +54,7 @@ def match_payments(
     listed only matches that account; an unlisted one can match any.
     """
     accounts = accounts or {}
-    payments = [(order, tender) for order in orders for tender in order.tenders]
+    payments = [(order, tender) for order in orders for tender in order.tenders if tender.on_statement]
     pool = list(charges)
 
     def possible(payment: int, charge: int) -> bool:
@@ -92,7 +92,7 @@ def match_payments(
     left = [p for p in sorted(options, key=lambda p: len(options[p])) if not place(p, set())]
     result.matches = [Match(*payments[p], [pool[c]]) for c, p in sorted(taken.items())]
 
-    # An online order can be charged in two or three parts.
+    # An online order can be charged in parts, usually two or three.
     used = set(taken)
     for p in left:
         order, tender = payments[p]
@@ -103,6 +103,15 @@ def match_payments(
             for group in combinations(free, size)
             if sum(pool[c].amount for c in group) == tender.amount
         ]
+        if not groups:
+            # More parts than that only count when they are everything one account was
+            # charged on one day, because enough small charges can add up to anything.
+            days: dict[tuple[str, date], list[int]] = {}
+            for c in free:
+                days.setdefault((pool[c].account, pool[c].posted_on), []).append(c)
+            groups = [
+                tuple(day) for day in days.values() if len(day) > 3 and sum(pool[c].amount for c in day) == tender.amount
+            ]
         if len(groups) == 1:  # more than one answer is a guess, so leave it unmatched
             used.update(groups[0])
             result.matches.append(Match(order, tender, [pool[c] for c in groups[0]]))

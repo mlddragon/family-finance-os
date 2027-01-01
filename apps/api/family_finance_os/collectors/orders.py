@@ -20,6 +20,7 @@ class Item:
     department: Optional[str] = None
     taxable: Optional[bool] = None  # None: the store does not say
     food: Optional[bool] = None
+    returned: bool = False
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Tender:
     kind: str
     amount: Decimal
     last4: Optional[str] = None
+    on_statement: bool = True  # False: store credit, which no bank shows
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Order:
     fees: Decimal = ZERO
     tip: Decimal = ZERO
     savings: Decimal = ZERO  # order-level savings not already in item prices
+    refund: Decimal = ZERO  # given back after the order, already out of the total
     stated_item_count: Optional[int] = None
     unread_lines: list[str] = field(default_factory=list)
 
@@ -61,7 +64,7 @@ class Order:
     def from_json(cls, raw: dict[str, Any]) -> Order:
         data = dict(raw)
         data["purchased_on"] = date.fromisoformat(data["purchased_on"])
-        for key in ("total", "tax", "deposits", "fees", "tip", "savings"):
+        for key in ("total", "tax", "deposits", "fees", "tip", "savings", "refund"):
             data[key] = Decimal(data.get(key, "0.00"))
         data["items"] = [Item(**{**item, "amount": Decimal(item["amount"])}) for item in data["items"]]
         data["tenders"] = [Tender(**{**t, "amount": Decimal(t["amount"])}) for t in data["tenders"]]

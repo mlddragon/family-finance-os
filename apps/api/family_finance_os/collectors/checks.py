@@ -19,6 +19,7 @@ def order_problems(order: Order) -> list[str]:
         + order.fees
         + order.tip
         - order.savings
+        - order.refund
     )
     if expected != order.total:
         problems.append(f"items and charges differ from the total by {expected - order.total}")
@@ -60,4 +61,9 @@ def item_costs(order: Order) -> list[Decimal]:
     ]
     shared = spread(order.fees + order.tip + order.deposits - order.savings, prices)
     tax = spread(order.tax, taxed if any(taxed) else prices)
-    return [item.amount + a + b for item, a, b in zip(order.items, shared, tax)]
+    costs = [item.amount + a + b for item, a, b in zip(order.items, shared, tax)]
+    if order.refund:  # a refund lowers the cost of what went back
+        back = [max(cost, ZERO) if item.returned else ZERO for cost, item in zip(costs, order.items)]
+        refund = spread(order.refund, back if any(back) else [max(cost, ZERO) for cost in costs])
+        costs = [cost - part for cost, part in zip(costs, refund)]
+    return costs

@@ -132,6 +132,14 @@ DEPARTMENTS: dict[str, str] = {
     "FROZEN": "groceries",
     "PETS": "pets",
     "APPAREL": "clothing",
+    "HEALTH": "health",
+    "PERSONAL CARE": "personal_care",
+    "HOUSEHOLD": "household",
+    "HOME": "home",
+    "ELECTRONICS": "electronics",
+    "TOYS": "toys_games",
+    "BABY": "baby",
+    "CRAFTS": "crafts",
     "FUEL": "fuel",
 }
 

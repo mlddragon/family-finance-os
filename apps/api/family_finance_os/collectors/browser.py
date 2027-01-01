@@ -11,14 +11,16 @@ import json
 import re
 import time
 from contextlib import contextmanager, suppress
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Callable, Iterator
 from urllib.parse import unquote
 
+from family_finance_os.collectors import walmart
 from family_finance_os.collectors.store import Folder
 
 MEIJER_ORDERS = "https://www.meijer.com/shopping/orders"
 SHIPT_ORDERS = "https://www.shipt.com/shop/account/orders"
+WALMART_ORDERS = "https://www.walmart.com/orders"
 PAUSE_SECONDS = 2
 SIGN_IN_MINUTES = 30
 
@@ -53,7 +55,7 @@ def _wait_until(page: Any, ready: Callable[[], bool], what: str, seconds: float)
     while time.monotonic() < deadline:
         if page.is_closed():
             raise CollectError("The browser window was closed.")
-        if re.search(r"access denied|verify you are (a )?human", page.title(), re.I):
+        if re.search(r"access denied|robot or human|verify you are (a )?human", page.title(), re.I):
             raise CollectError(f"{page.url.split('?')[0]} blocked this browser. Nothing was worked around.")
         if ready():
             return
@@ -215,4 +217,68 @@ def _without_address(raw: dict[str, Any]) -> dict[str, Any]:
     return {key: raw[key] for key in keep if key in raw}
 
 
-STORES = {"meijer": collect_meijer, "shipt": collect_shipt}
+# Anything not named here is collected, so a new word for "delivered" is never skipped.
+WALMART_UNFINISHED = ("PLACED", "PREPARING", "SCHEDULED", "ON_THE_WAY", "DELAYED", "CANCELED")
+
+
+def _walmart_data(page: Any) -> Any:
+    """What the page was built from, which holds the same details it shows."""
+    text = page.locator("script#__NEXT_DATA__").first.text_content(timeout=30_000)
+    return json.loads(text)["props"]["pageProps"]
+
+
+def collect_walmart(page: Any, folder: Folder, since: date, until: date, say: Callable[[str], None]) -> None:
+    heading = page.get_by_role("heading", name=re.compile("purchase history", re.I))
+    details = page.get_by_role("button", name=re.compile("^view details", re.I))
+    _sign_in(page, WALMART_ORDERS, lambda: heading.count() > 0 and details.count() > 0, say)
+    page.goto(WALMART_ORDERS, wait_until="domcontentloaded")  # a sign-in can leave an older page behind
+    history = _walmart_data(page)["phRedesignInitialData"]["data"]["purchaseHistory"]
+    listed: dict[str, Any] = {}
+    while True:
+        orders = history["orders"]
+        listed.update({order["id"]: order for order in orders})
+        # The list is only roughly newest first, so read a month past the start.
+        newest = max((date.fromisoformat(o["orderDate"][:10]) for o in orders), default=date.min)
+        if newest < since - timedelta(days=30) or not history["pageInfo"]["nextPageCursor"]:
+            break
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        following = page.get_by_role("button", name="Next page")
+        _wait_until(page, lambda b=following: b.count() > 0, "the next page of orders", 60)
+        with page.expect_response(
+            lambda r: "/PurchaseHistoryV3/" in r.url and r.status == 200, timeout=60_000
+        ) as waiting:
+            following.first.click()
+        history = waiting.value.json()["data"]["purchaseHistory"]
+
+    rows = []
+    for number, order in listed.items():
+        states = [(group.get("status") or {}).get("statusType") for group in order["groups"]]
+        waiting_for = sorted((s for s in states if s in WALMART_UNFINISHED), key=lambda s: s == "CANCELED")
+        finished = len(waiting_for) < len(states)
+        rows.append(
+            {
+                "id": number,
+                "day": order["orderDate"][:10],
+                "total": f"{order['priceDetails']['orderTotal']['value']:.2f}",  # sent as 9.9900002 at times
+                "items": order["itemCount"],
+                "status": "delivered" if finished else waiting_for[0].lower() if waiting_for else "unknown",
+            }
+        )
+    folder.save_list("walmart", rows)
+    for row in rows:
+        if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        order = listed[row["id"]]
+        in_store = "?storePurchase=true" if order["isInStore"] else ""
+        page.goto(f"{WALMART_ORDERS}/{row['id']}{in_store}", wait_until="domcontentloaded")
+        _wait_until(page, lambda: page.locator("script#__NEXT_DATA__").count() > 0, "an order", 60)
+        found = ((_walmart_data(page).get("initialData") or {}).get("data") or {}).get("order")
+        if not found:
+            raise CollectError(f"The order from {row['day']} did not open.")
+        kept = walmart.keep(found, order.get("paymentMethods"))
+        folder.write(folder.page_path("walmart", row["id"], ".json"), json.dumps(kept).encode())
+        say(f"Saved the order from {row['day']}.")
+
+
+STORES = {"meijer": collect_meijer, "shipt": collect_shipt, "walmart": collect_walmart}
