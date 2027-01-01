@@ -58,7 +58,7 @@ The order is reported as unreadable or not adding up, never guessed. Fix the rea
 
 Walmart can show a check that keeps coming back, even when the person answers it. Then the collector's window does not work for Walmart. Don't disguise it. The order pages have to be read in the person's everyday browser, and saved in the same layout as `collect_walmart` writes; `check` then works on them unchanged.
 
-## When an Amazon run stops partway
+## When a run stops partway
 
 Start it again. Orders saved in the last day, or saved more than 60 days after they were placed, are not opened again. An order that does not open is named at the end and the rest is still collected; after three in a row the run stops.
 

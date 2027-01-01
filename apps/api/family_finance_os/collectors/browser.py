@@ -134,6 +134,8 @@ def collect_meijer(page: Any, folder: Folder, since: date, until: date, say: Cal
 
     def watch(response: Any) -> None:
         url = response.url.split("?")[0]
+        if url.endswith("/receipts/v1/receipts") and response.request.method == "GET":
+            seen["receipts status"] = response.status
         if response.status == 200 and response.request.method == "GET":
             if url.endswith("/receipts/v1/receipts"):
                 seen["receipts"] = response
@@ -160,10 +162,36 @@ def collect_meijer(page: Any, folder: Folder, since: date, until: date, say: Cal
         ],
     )
 
-    page.wait_for_timeout(PAUSE_SECONDS * 1000)
-    tab.click()
+    for row in folder.read_list("meijer_online"):
+        if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        path = folder.page_path("meijer_online", row["id"], ".txt")
+        if _settled(path, row["day"]):
+            continue
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        page.goto(f"{MEIJER_ORDERS}/order-details/{row['id']}", wait_until="domcontentloaded")
+        body = page.locator("main")
+        _wait_until(page, lambda: body.count() > 0 and "Order Total" in body.inner_text(), "an online order", 60)
+        page.wait_for_timeout(1000)
+        folder.write(path, body.inner_text().encode())
+        say(f"Saved the online order from {row['day']}.")
+
+    # The online orders come first, so trouble with the store receipts doesn't lose them.
     rows = page.get_by_test_id("receipt-row")
-    _wait_until(page, lambda: "receipts" in seen and rows.count() > 0, "the store receipts", 60)
+    for attempt in (1, 2):
+        seen.pop("receipts", None)
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)
+        page.goto(MEIJER_ORDERS, wait_until="domcontentloaded")
+        _wait_until(page, lambda: tab.count() > 0, "the order page", 60)
+        page.wait_for_timeout(PAUSE_SECONDS * 1000)  # an early click does nothing
+        tab.click()
+        try:
+            _wait_until(page, lambda: "receipts" in seen and rows.count() > 0, "the store receipts", ORDER_SECONDS)
+            break
+        except CollectError as error:
+            if "Gave up" not in str(error) or attempt == 2:
+                answer = seen.get("receipts status", "none")
+                raise CollectError(f"{error} Meijer's answer: {answer}; rows shown: {rows.count()}.") from error
     receipts = seen["receipts"].json()
     if rows.count() != len(receipts):
         raise CollectError(f"The page shows {rows.count()} receipts but the list has {len(receipts)}.")
@@ -197,17 +225,6 @@ def collect_meijer(page: Any, folder: Folder, since: date, until: date, say: Cal
             if popup != page:
                 popup.close()
         say(f"Saved the store receipt from {row['day']}.")
-
-    for row in folder.read_list("meijer_online"):
-        if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
-            continue
-        page.wait_for_timeout(PAUSE_SECONDS * 1000)
-        page.goto(f"{MEIJER_ORDERS}/order-details/{row['id']}", wait_until="domcontentloaded")
-        body = page.locator("main")
-        _wait_until(page, lambda: body.count() > 0 and "Order Total" in body.inner_text(), "an online order", 60)
-        page.wait_for_timeout(1000)
-        folder.write(folder.page_path("meijer_online", row["id"], ".txt"), body.inner_text().encode())
-        say(f"Saved the online order from {row['day']}.")
 
 
 def _local_day(text: str) -> str:

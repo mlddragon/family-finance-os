@@ -315,3 +315,27 @@ def test_each_person_keeps_their_own_sign_in(tmp_path):
     assert folder.profile("meijer") != folder.profile("meijer", "second")
     with pytest.raises(ValueError):
         folder.profile("meijer", "../second")
+
+
+def test_store_receipts_that_do_not_load_are_tried_once_more(page, tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "PAUSE_SECONDS", 0)
+    monkeypatch.setattr(browser, "ORDER_SECONDS", 1)
+    monkeypatch.setattr(type(page.context.request), "get", lambda self, url: Answer())
+    asked, failures = [], 1
+
+    def flaky(route):
+        if route.request.url.endswith("receipts?maxResults=100"):
+            asked.append(1)
+            if len(asked) <= failures:
+                return route.fulfill(status=503, body="busy", headers={"access-control-allow-origin": "*"})
+        return serve(route)
+
+    page.context.route("**/*", flaky)
+    days = (date(2026, 3, 1), date(2026, 3, 31))
+    browser.collect_meijer(page, Folder(tmp_path / "one"), *days, print)
+    assert len(asked) == 2
+    failures = 9
+    folder = Folder(tmp_path / "two")
+    with pytest.raises(browser.CollectError, match="answer: 503; rows shown: 0"):
+        browser.collect_meijer(page, folder, *days, print)
+    assert len(list(folder.raw("meijer_online").glob("*.txt"))) == 1
