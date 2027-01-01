@@ -153,7 +153,7 @@ def test_what_an_item_is_wins_over_where_it_is_sold(tmp_path):
     assert sort("Glass Beads for Table Decor Crafts", "HOME").category == "crafts"
     assert sort("Silver Bracelet Charms 20 Pack", "APPAREL").category == "crafts"
     assert sort("Rubber Fetch Toy for Dogs", "PETS").category == "pets"
-    assert sort("Birthday Candles 24 Count", food=True).category == "household"
+    assert sort("Birthday Candles 24 Count", food=True).category == "party_gifts"
     assert sort("Light Bulb Shaped Keychains").category == "crafts"
     assert sort("Sticky Shower Hooks for Razor").category == "home"
     assert sort("Shoe Charms for Clogs").category == "clothing"

@@ -15,7 +15,7 @@ DEPARTMENT_NAMES = {
     "3944": "ELECTRONICS",
     "4044": "HOME",
     "4171": "TOYS",
-    "2637": "HOUSEHOLD",  # party supplies and gift wrap
+    "2637": "PARTY",  # party supplies and gift wrap
     "5427": "BABY",
     "5428": "HOME",
     "5438": "APPAREL",
