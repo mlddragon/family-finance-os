@@ -9,6 +9,7 @@ import pytest
 from family_finance_os.collectors import browser
 from family_finance_os.collectors.amazon import parse_order
 from family_finance_os.collectors.checks import item_costs, order_problems
+from family_finance_os.collectors.report import build_report
 from family_finance_os.collectors.store import Folder
 
 from test_stores import page  # noqa: F401  (the browser fixture)
@@ -127,3 +128,38 @@ def test_a_year_amazon_does_not_show_stops_collection(page, tmp_path, monkeypatc
     page.context.route("**/*", serve)
     with pytest.raises(browser.CollectError, match="2025"):
         browser.collect_amazon(page, Folder(tmp_path / "data"), date(2025, 12, 1), date(2025, 12, 31), print)
+
+
+def test_an_order_that_will_not_open_is_named_and_the_rest_is_saved(page, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(browser, "PAUSE_SECONDS", 0)
+    monkeypatch.setattr(browser, "ORDER_SECONDS", 1)
+    opened = []
+
+    def one_bad(route):
+        if "order-details" in route.request.url:
+            opened.append(route.request.url)
+            if SECOND in route.request.url:
+                return route.fulfill(body="<title>Syn page</title>Nothing here", content_type="text/html")
+        return serve(route)
+
+    page.context.route("**/*", one_bad)
+    folder, days = Folder(tmp_path / "data"), (date(2026, 3, 1), date(2026, 3, 31))
+    with pytest.raises(browser.CollectError, match="1 orders did not open: 2026-03-09"):
+        browser.collect_amazon(page, folder, *days, print)
+    assert (folder.raw("amazon") / f"{FIRST}.json").exists()
+    # The next run asks only for the one that is missing.
+    opened.clear()
+    page.context.unroute("**/*")
+    page.context.route("**/*", lambda route: (opened.append(route.request.url), serve(route)))
+    browser.collect_amazon(page, folder, *days, print)
+    assert [SECOND in url for url in opened if "order-details" in url] == [True]
+
+
+def test_the_list_total_is_what_the_card_paid(tmp_path):
+    folder = Folder(tmp_path / "data")
+    folder.write(folder.page_path("amazon", FIRST, ".json"), json.dumps(noted()).encode())
+    row = {"id": FIRST, "day": "2026-03-04", "items": None, "status": "delivered"}
+    for total, wrong in (("15.00", False), ("21.25", True)):
+        folder.save_list("amazon", [{**row, "total": total}])
+        report = build_report(folder, date(2026, 3, 1), date(2026, 3, 31), {}, tmp_path)
+        assert bool([p for found in report.problems.values() for p in found if "list says" in p]) is wrong

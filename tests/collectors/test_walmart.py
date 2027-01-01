@@ -154,6 +154,9 @@ def test_what_an_item_is_wins_over_where_it_is_sold(tmp_path):
     assert sort("Silver Bracelet Charms 20 Pack", "APPAREL").category == "crafts"
     assert sort("Rubber Fetch Toy for Dogs", "PETS").category == "pets"
     assert sort("Birthday Candles 24 Count", food=True).category == "household"
+    assert sort("Light Bulb Shaped Keychains").category == "toys_games"
+    assert sort("Sticky Shower Hooks for Razor").category == "home"
+    assert sort("Shoe Charms for Clogs").category == "clothing"
     assert sort("Coffee Filters 100 Count", food=True).category == "household"
     assert sort("Ground Coffee 12 oz", food=True).category == "groceries"
 

@@ -89,7 +89,12 @@ def build_report(folder: Folder, since: date, until: date, accounts: dict[str, A
                 continue
             problems = order_problems(order)
             # The store's list is a second opinion on the total and the count.
-            if row["total"] is not None and Decimal(row["total"]) not in (order.total, order.total - order.tip):
+            # Amazon lists what the card paid, before any refund.
+            credit = sum((t.amount for t in order.tenders if not t.on_statement and t.amount > 0), Decimal(0))
+            listed = {order.total, order.total - order.tip}
+            if source == "amazon":
+                listed = {order.total + order.refund - credit}
+            if row["total"] is not None and Decimal(row["total"]) not in listed:
                 problems.append(f"the store's list says {row['total']}, the order says {order.total}")
             if problems:
                 report.problems[f"{label} ({order.order_id})"] = problems

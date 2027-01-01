@@ -12,6 +12,7 @@ import re
 import time
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Callable, Iterator
 from urllib.parse import unquote
 
@@ -25,6 +26,7 @@ WALMART_ORDERS = "https://www.walmart.com/orders"
 PAUSE_SECONDS = 2
 SIGN_IN_MINUTES = 30
 CHECK_SECONDS = 180
+ORDER_SECONDS = 60
 
 
 class CollectError(RuntimeError):
@@ -405,8 +407,13 @@ def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Cal
         )
     folder.save_list("amazon", rows)
     body = page.locator("body")
+    missed: list[str] = []
+    in_a_row = 0
     for row in rows:
         if row["status"] != "delivered" or not _in_range(date.fromisoformat(row["day"]), since, until):
+            continue
+        path = folder.page_path("amazon", row["id"], ".json")
+        if _settled(path, row["day"]):
             continue
         page.wait_for_timeout(PAUSE_SECONDS * 1000)
         link = listed[row["id"]]["href"] or f"https://www.amazon.com/your-orders/order-details?orderID={row['id']}"
@@ -415,11 +422,32 @@ def collect_amazon(page: Any, folder: Folder, since: date, until: date, say: Cal
         if "/ap/" in page.url:  # Amazon asks again for some orders
             say("Amazon wants you to sign in again in the browser window.")
             _wait_until(page, shown, "the sign-in", SIGN_IN_MINUTES * 60)
-        _wait_until(page, shown, f"the order from {row['day']}", 60)
+        try:
+            _wait_until(page, shown, f"the order from {row['day']}", ORDER_SECONDS)
+        except CollectError as error:
+            if "Gave up" not in str(error):  # a block or a closed window ends it
+                raise
+            missed.append(row["day"])
+            in_a_row += 1
+            say(f"The order from {row['day']} did not show a total. Page: {page.url.split('?')[0]}, titled {page.title()!r}.")
+            if in_a_row == 3:  # one odd page is skipped, but don't keep asking a store that stopped answering
+                raise CollectError("Three orders in a row did not open, so it stopped. Saved orders are kept.") from error
+            continue
+        in_a_row = 0
         kept = {"id": row["id"], **page.evaluate(AMAZON_ORDER)}
         kept["placed"] = kept["placed"] or date.fromisoformat(row["day"]).strftime("%B %d, %Y")
-        folder.write(folder.page_path("amazon", row["id"], ".json"), json.dumps(kept).encode())
+        folder.write(path, json.dumps(kept).encode())
         say(f"Saved the order from {row['day']}.")
+    if missed:
+        raise CollectError(f"{len(missed)} orders did not open: {', '.join(missed)}. The others are saved.")
+
+
+def _settled(path: Path, day: str) -> bool:
+    """Saved just now, or long enough after the order that returns are behind it."""
+    if not path.exists():
+        return False
+    saved = datetime.fromtimestamp(path.stat().st_mtime)
+    return datetime.now() - saved < timedelta(days=1) or saved.date() - date.fromisoformat(day) > timedelta(days=60)
 
 
 STORES = {"amazon": collect_amazon, "meijer": collect_meijer, "shipt": collect_shipt, "walmart": collect_walmart}

@@ -39,7 +39,34 @@ PHRASES: dict[str, str] = {
     "gift wrap": "household",
     "gift bag": "household",
     "gift bags": "household",
+    "shoe charms": "clothing",
     "space heater": "home",
+    "costume": "clothing",
+    "costumes": "clothing",
+    "shorts": "clothing",
+    "pillow": "home",
+    "pillows": "home",
+    "lamp": "home",
+    "led bulb": "household",
+    "led bulbs": "household",
+    "light bulbs": "household",
+    "notebook": "household",
+    "notebooks": "household",
+    "shipping labels": "household",
+    "bubble mailers": "household",
+    "packing tape": "household",
+    "fly swatter": "household",
+    "fly swatters": "household",
+    "poop bag": "pets",
+    "poop bags": "pets",
+    "pooper scooper": "pets",
+    "hand soap": "personal_care",
+    "hair tie": "personal_care",
+    "hair ties": "personal_care",
+    "vitamins": "health",
+    "multivitamin": "health",
+    "flower seeds": "home",
+    "vegetable seeds": "home",
     "hot dog": "groceries",
     "hot dogs": "groceries",
     "dish soap": "household",
@@ -130,8 +157,13 @@ PHRASES: dict[str, str] = {
     "wine": "groceries",
 }
 
-# Sold in the food department, but nobody eats them.
-NOT_FOOD: dict[str, str] = {
+# Looked at first. Some are sold in the food department, and some are named after another thing.
+FIRST: dict[str, str] = {
+    "keychain": "toys_games",
+    "keychains": "toys_games",
+    "adhesive hooks": "home",
+    "shower hook": "home",
+    "shower hooks": "home",
     "birthday candle": "household",
     "birthday candles": "household",
     "coffee filter": "household",
@@ -206,7 +238,7 @@ def _phrase(phrases: dict[str, str], name: str) -> Optional[str]:
 def sort_item(source: str, item: Item, memory: Memory) -> Sorted:
     if known := memory.get(item_key(source, item)):
         return Sorted(known, "remembered")
-    if category := _phrase(NOT_FOOD, item.name):
+    if category := _phrase(FIRST, item.name):
         return Sorted(category, "phrase")
     if item.food:
         return Sorted("groceries", "food")
