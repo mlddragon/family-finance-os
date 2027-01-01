@@ -308,3 +308,10 @@ def test_a_check_after_sign_in_stops_at_once(page):
     page.set_content("<title>Robot or human?</title>")
     with pytest.raises(browser.CollectError, match="blocked"):
         browser._wait_until(page, lambda: True, "an order", 60)
+
+
+def test_each_person_keeps_their_own_sign_in(tmp_path):
+    folder = Folder(tmp_path / "data")
+    assert folder.profile("meijer") != folder.profile("meijer", "second")
+    with pytest.raises(ValueError):
+        folder.profile("meijer", "../second")

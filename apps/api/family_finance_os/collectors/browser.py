@@ -34,14 +34,14 @@ class CollectError(RuntimeError):
 
 
 @contextmanager
-def open_browser(folder: Folder, store: str) -> Iterator[Any]:
+def open_browser(folder: Folder, store: str, person: str | None = None) -> Iterator[Any]:
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError as error:
         raise CollectError("Install the extra first: pip install 'family-finance-os[collectors]'") from error
     with sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
-            str(folder.profile(store)), channel="chrome", headless=False
+            str(folder.profile(store, person)), channel="chrome", headless=False
         )
         try:
             yield context.pages[0] if context.pages else context.new_page()

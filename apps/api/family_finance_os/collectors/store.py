@@ -21,8 +21,11 @@ class Folder:
         self.root.mkdir(parents=True, exist_ok=True)
         os.chmod(self.root, 0o700)
 
-    def profile(self, store: str) -> Path:
-        return self._made(self.root / f"browser-{store}")
+    def profile(self, store: str, person: str | None = None) -> Path:
+        """Each person keeps their own sign-in. What they bought goes in the same place."""
+        if person is not None and not re.fullmatch(r"[a-z0-9]{1,20}", person):
+            raise ValueError("a person is up to 20 small letters or digits")
+        return self._made(self.root / (f"browser-{store}-{person}" if person else f"browser-{store}"))
 
     def raw(self, source: str) -> Path:
         return self._made(self.root / "raw" / source)

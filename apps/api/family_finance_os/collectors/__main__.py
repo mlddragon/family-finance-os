@@ -18,6 +18,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m family_finance_os.collectors", description=__doc__)
     parser.add_argument("action", choices=("collect", "check"))
     parser.add_argument("--store", choices=sorted(STORES), action="append", help="collect only this store")
+    parser.add_argument("--person", help="whose sign-in to use, when a store has more than one account")
     parser.add_argument("--since", type=date.fromisoformat, required=True)
     parser.add_argument("--until", type=date.fromisoformat, required=True)
     parser.add_argument("--accounts", type=Path, help="JSON file naming the cards and statements to match")
@@ -31,7 +32,7 @@ def main(arguments: list[str] | None = None) -> int:
         for store in options.store or sorted(STORES):
             say = lambda text, store=store: print(f"{store}: {text}", flush=True)  # noqa: E731
             try:
-                with open_browser(folder, store) as page:
+                with open_browser(folder, store, options.person) as page:
                     STORES[store](page, folder, options.since, options.until, say)
             except CollectError as error:
                 say(f"STOPPED. {error}")
