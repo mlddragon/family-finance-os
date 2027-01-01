@@ -67,3 +67,7 @@ Start it again. Orders saved in the last day, or saved more than 60 days after t
 Store visits appear in a Walmart account only when Walmart linked them to it, so a store charge with no order is common. When an order page names two ways of paying without amounts, the order is reported instead of guessed. Walmart Cash is counted as a payment but never looked for on a statement.
 
 The browser tests need a Chromium: `TEST_BROWSER=/path/to/chromium pytest tests/collectors`. They are skipped without one.
+
+## Sorting suggestions
+
+`suggestions.json`, next to `answers.json` in the private folder, can hold a category for an item that an assistant chose from its full name. It maps the item's key to a category. A suggestion beats the word rules, and a person's own answer in `answers.json` always beats a suggestion.

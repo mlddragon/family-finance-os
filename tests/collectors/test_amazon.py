@@ -9,7 +9,9 @@ import pytest
 from family_finance_os.collectors import browser
 from family_finance_os.collectors.amazon import parse_order
 from family_finance_os.collectors.checks import item_costs, order_problems
+from family_finance_os.collectors.matching import Charge, match_payments
 from family_finance_os.collectors.report import build_report
+from family_finance_os.collectors.sorting import Memory, item_key, sort_item
 from family_finance_os.collectors.store import Folder
 
 from test_stores import page  # noqa: F401  (the browser fixture)
@@ -78,8 +80,8 @@ def listing(year, body, following=""):
 DETAIL = """<div>Order placed March 4, 2026</div><div>Syn Person</div><div>1 Synthetic Way</div>
 <div>Visa ending in 1111</div>
 <div><div>Item(s) Subtotal:</div><div>$25.00</div><div>Shipping &amp; Handling:</div><div>$0.00</div>
-<div>Total before tax:</div><div>$25.00</div><div>Estimated tax to be collected:</div><div>$1.25</div>
-<div>Grand Total:</div><div>$26.25</div></div>
+<div>Syn Unknown Saving:</div><div>-$1.00</div><div>Total before tax:</div><div>$24.00</div><div>Estimated tax to be collected:</div><div>$1.25</div>
+<div>Grand Total:</div><div>$25.25</div></div>
 <div><div><div class=od-item-view-qty><span>2</span></div><a href='/dp/B000000001'><img></a></div>
   <div><div><a href='/dp/B000000001?ref=ppx_hzod_title_1'>Syn Lamp</a></div><div>Sold by: Syn Seller</div><div>$10.00</div>
   <a href='/dp/B000000001'>Buy it again</a></div></div>
@@ -95,7 +97,7 @@ def serve(route):
     elif "startIndex" in url:
         route.fulfill(body=listing(2026, card(OLD, "January 2, 2026", "Total $9.00")), content_type="text/html")
     elif "timeFilter=year-2026" in url:
-        cards = card(SECOND, "March 9, 2026", "Total $26.25 Arriving tomorrow") + card(FIRST, "March 4, 2026", "Total $26.25")
+        cards = card(SECOND, "March 9, 2026", "Total $25.25 Arriving tomorrow") + card(FIRST, "March 4, 2026", "Total $25.25")
         cards += card(STOPPED, "March 3, 2026", "Cancelled")
         more = "<li class=a-last><a href='/your-orders/orders?timeFilter=year-2026&startIndex=10'>Next</a></li>"
         route.fulfill(body=listing(2026, cards, more), content_type="text/html")
@@ -110,8 +112,8 @@ def test_collecting_from_made_up_amazon_pages(page, tmp_path, monkeypatch):  # n
     browser.collect_amazon(page, folder, date(2026, 3, 1), date(2026, 3, 31), lambda text: None)
     rows = {row["id"]: (row["day"], row["total"], row["status"]) for row in folder.read_list("amazon")}
     assert rows == {
-        SECOND: ("2026-03-09", "26.25", "delivered"),
-        FIRST: ("2026-03-04", "26.25", "delivered"),
+        SECOND: ("2026-03-09", "25.25", "delivered"),
+        FIRST: ("2026-03-04", "25.25", "delivered"),
         STOPPED: ("2026-03-03", None, "canceled"),
         OLD: ("2026-01-02", "9.00", "delivered"),
     }
@@ -181,3 +183,36 @@ def test_a_list_page_that_does_not_finish_is_opened_once_more(page, tmp_path, mo
     folder = Folder(tmp_path / "data")
     browser.collect_amazon(page, folder, date(2026, 3, 1), date(2026, 3, 31), print)
     assert len(tries) == 2 and len(folder.read_list("amazon")) == 4
+
+
+def test_a_discount_that_lost_its_label_is_still_a_discount():
+    lines = ["Item(s) Subtotal:", "$25.00", "Shipping & Handling:", "$0.00", "-$3.00", "-$3.00", "Total before tax:", "$22.00"]
+    order = parse_order(noted(lines=[*lines, "Estimated tax to be collected:", "$1.00", "Grand Total:", "$23.00"]))
+    assert order.savings == D("3.00") and order_problems(order) == []
+
+
+def test_a_refund_of_an_order_paid_with_points_is_not_looked_for():
+    lines = ["Item(s) Subtotal: $25.00", "Rewards Points: -$25.00", "Grand Total: $0.00", "Refund Total: $5.00"]
+    order = parse_order(noted(lines=lines))
+    assert order_problems(order) == [] and not any(t.on_statement for t in order.tenders)
+
+
+def test_late_charges_and_refunds_match_but_not_another_stores():
+    order = parse_order(noted(lines=["Item(s) Subtotal: $25.00", "Grand Total: $25.00", "Refund Total: $5.00"]))
+
+    def paid(day, amount, name="AMAZON MKTPL"):
+        return Charge("card", day, D(amount), name)
+
+    good = [paid(date(2026, 3, 22), "25.00"), paid(date(2026, 4, 2), "-5.00")]
+    other = [paid(date(2026, 3, 5), "25.00", "MEIJER STORE")]
+    result = match_payments([order], good + other)
+    assert len(result.matches) == 2 and result.charges_without_order == other
+
+
+def test_a_suggestion_beats_the_word_rules_but_not_a_person(tmp_path):
+    item = parse_order(noted()).items[0]
+    (tmp_path / "suggestions.json").write_text(json.dumps({item_key("amazon", item): "crafts"}))
+    memory = Memory(tmp_path / "answers.json")
+    assert sort_item("amazon", item, memory).how == "suggested"
+    memory.remember(item_key("amazon", item), "home")
+    assert sort_item("amazon", item, memory).category == "home"

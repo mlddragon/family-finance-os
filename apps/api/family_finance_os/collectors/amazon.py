@@ -41,13 +41,21 @@ def summary(lines: list[str]) -> list[tuple[str, Decimal]]:
     and a refund total if one follows. The label can sit on the line before its amount."""
     found: list[tuple[str, Decimal]] = []
     label = ""
+    before: Optional[Decimal] = None
     started = finished = False
     for line in lines:
         amount = money(line)
         words = MONEY.sub("", line).strip(" :-")
         if words:
             label = words
-        if amount is None or not label:
+        if amount is None:
+            continue
+        repeated, before = amount == before, amount
+        if not label:
+            # Pages saved earlier can miss the label of a discount. An amount repeated
+            # for screen readers is not a second one.
+            if started and not finished and amount < 0 and not repeated:
+                found.append(("discount", amount))
             continue
         started = started or bool(re.search(r"subtotal", label, re.I))
         if started and (not finished or re.match(r"refund total", label, re.I)):
@@ -104,7 +112,7 @@ def parse_order(raw: dict[str, Any]) -> Order:
     tenders = [
         Tender("card", grand, last4),
         Tender("gift card or points", credit, on_statement=False),
-        Tender("refund", -refund, last4),
+        Tender("refund", -refund, last4 if grand else None, on_statement=bool(grand)),  # else back to points
     ]
     return Order(
         source="amazon",

@@ -362,7 +362,11 @@ AMAZON_ORDER = r"""() => {
   const lines = document.body.innerText.split('\n').map((line) => line.trim()).filter(Boolean);
   const kept = [];
   const label = /^(items?\b.*subtotal|subtotal|shipping|free shipping|total before tax|estimated tax|tax|grand total|order total|refund|gift card|rewards?|promotion|.*(savings|coupon|discount|fee|tip|points|deposit))\b.*$/i;
+  // Inside the order summary every line is a label or an amount, so a label nobody has seen before is kept.
+  const first = lines.findIndex((line) => /^items?\b.*subtotal/i.test(line));
+  const last = lines.findIndex((line, i) => i > first && /^(grand|order) total/i.test(line));
   lines.forEach((line, i) => {
+    if (first >= 0 && i >= first && i <= last && last - first < 60) { kept.push(line); return; }
     if (!price.test(line) && !(label.test(line) && price.test(lines[i + 1] || ''))) return;
     kept.push(line);
   });

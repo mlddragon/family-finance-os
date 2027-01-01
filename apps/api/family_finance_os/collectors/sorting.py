@@ -27,6 +27,7 @@ CATEGORIES = (
     "toys_games",
     "crafts",
     "fuel",
+    "other",
     "uncategorized",
 )
 
@@ -159,8 +160,9 @@ PHRASES: dict[str, str] = {
 
 # Looked at first. Some are sold in the food department, and some are named after another thing.
 FIRST: dict[str, str] = {
-    "keychain": "toys_games",
-    "keychains": "toys_games",
+    "keychain": "crafts",
+    "keychains": "crafts",
+    "apron": "home",
     "adhesive hooks": "home",
     "shower hook": "home",
     "shower hooks": "home",
@@ -195,7 +197,7 @@ DEPARTMENTS: dict[str, str] = {
 @dataclass(frozen=True)
 class Sorted:
     category: str
-    how: str  # remembered, phrase, food, department, unsure
+    how: str  # remembered, suggested, phrase, food, department, unsure
 
     @property
     def unsure(self) -> bool:
@@ -209,11 +211,18 @@ def item_key(source: str, item: Item) -> str:
 
 
 class Memory:
-    """Answers a person gave, kept in one private file. They always win."""
+    """Answers a person gave, kept in one private file. They always win.
+
+    suggestions.json beside it holds what an assistant made of an item's full name.
+    Those beat the word rules but never a person's answer.
+    """
 
     def __init__(self, path: Path):
         self.path = path
         self.answers: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+        beside = path.with_name("suggestions.json")
+        found = json.loads(beside.read_text()) if beside.exists() else {}
+        self.suggested: dict[str, str] = {key: value for key, value in found.items() if value in CATEGORIES}
 
     def get(self, key: str) -> Optional[str]:
         return self.answers.get(key)
@@ -238,6 +247,8 @@ def _phrase(phrases: dict[str, str], name: str) -> Optional[str]:
 def sort_item(source: str, item: Item, memory: Memory) -> Sorted:
     if known := memory.get(item_key(source, item)):
         return Sorted(known, "remembered")
+    if guess := memory.suggested.get(item_key(source, item)):
+        return Sorted(guess, "suggested") if guess != "uncategorized" else Sorted(guess, "unsure")
     if category := _phrase(FIRST, item.name):
         return Sorted(category, "phrase")
     if item.food:

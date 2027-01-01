@@ -19,6 +19,9 @@ from family_finance_os.collectors.orders import Order, Tender
 
 DAYS_BEFORE = 1
 DAYS_AFTER = 7
+DAYS_AFTER_BY_STORE = {"amazon": 21}  # charged when it ships
+DAYS_AFTER_REFUND = 45
+STORE_NAMES = {"amazon": r"amazon|amzn", "meijer": r"meijer", "shipt": r"shipt", "walmart": r"wal-?mart"}
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,11 @@ class MatchResult:
     charges_without_order: list[Charge] = field(default_factory=list)
 
 
+def _names_another_store(description: str, source: str) -> bool:
+    named = {store for store, words in STORE_NAMES.items() if re.search(words, description, re.I)}
+    return bool(named) and source.split("_")[0] not in named
+
+
 def match_payments(
     orders: Iterable[Order],
     charges: Iterable[Charge],
@@ -57,11 +65,18 @@ def match_payments(
     payments = [(order, tender) for order in orders for tender in order.tenders if tender.on_statement]
     pool = list(charges)
 
-    def possible(payment: int, charge: int) -> bool:
+    def possible(payment: int, charge: int, in_parts: bool = False) -> bool:
         order, tender = payments[payment]
+        latest = DAYS_AFTER
+        if tender.amount < 0:
+            latest = DAYS_AFTER_REFUND
+        elif not in_parts:  # over more days, small charges can add up to anything
+            latest = DAYS_AFTER_BY_STORE.get(order.source, DAYS_AFTER)
+        if _names_another_store(pool[charge].description, order.source):
+            return False
         account = accounts.get(tender.last4 or "")
         days = (pool[charge].posted_on - order.purchased_on).days
-        return -DAYS_BEFORE <= days <= DAYS_AFTER and account in (None, pool[charge].account)
+        return -DAYS_BEFORE <= days <= latest and account in (None, pool[charge].account)
 
     def distance(payment: int, charge: int) -> int:
         return abs((pool[charge].posted_on - payments[payment][0].purchased_on).days)
@@ -96,7 +111,7 @@ def match_payments(
     used = set(taken)
     for p in left:
         order, tender = payments[p]
-        free = [c for c in range(len(pool)) if c not in used and possible(p, c) and pool[c].amount > 0]
+        free = [c for c in range(len(pool)) if c not in used and possible(p, c, in_parts=True) and pool[c].amount > 0]
         groups = [
             group
             for size in (2, 3)
